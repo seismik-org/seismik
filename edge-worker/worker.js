@@ -80,7 +80,10 @@ function targetFor(request) {
     else if (path === "/privacy.html") return new URL("https://seismik.org/terms-of-privacy/");
     else if (path === "/api-terms.html") return new URL("https://seismik.org/terms-of-service/#api");
   }
-  return new URL(`${path}${source.search}`, origin);
+  const target = new URL(origin);
+  target.pathname = path;
+  target.search = source.search;
+  return target;
 }
 
 function securityHeaders(host, nonce = "") {
@@ -198,7 +201,7 @@ export default {
     if (target.origin === API && env?.EDGE_ORIGIN_SECRET) upstreamRequest.headers.set(ORIGIN_AUTH_HEADER, env.EDGE_ORIGIN_SECRET);
     let upstream;
     try {
-      upstream = await fetch(upstreamRequest);
+      upstream = await (env?.upstreamFetch ?? fetch)(upstreamRequest);
     } catch {
       return unavailableResponse(request, target);
     }
@@ -226,6 +229,7 @@ export default {
     }
     const response = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     if (feltHTML && request.method !== "HEAD") {
+      if (env?.rewriteFeltHTML) return env.rewriteFeltHTML(response, nonce);
       return new HTMLRewriter().on("script", { element(element) { element.setAttribute("nonce", nonce); } }).transform(response);
     }
     return response;

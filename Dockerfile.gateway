@@ -1,0 +1,11 @@
+FROM node:22-alpine
+WORKDIR /app
+COPY gateway/package*.json ./gateway/
+RUN npm ci --omit=dev --prefix gateway
+COPY gateway/server.mjs ./gateway/
+COPY deploy/cloudflare-edge-router.js deploy/status-assets.js deploy/status-history.js deploy/fallback-assets.js ./deploy/
+COPY waves/edge/worker.js ./waves/edge/
+COPY waves/static/ ./waves/static/
+USER node
+EXPOSE 8080
+CMD ["node", "gateway/server.mjs"]
