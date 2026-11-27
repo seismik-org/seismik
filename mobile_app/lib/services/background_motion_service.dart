@@ -117,8 +117,10 @@ class BackgroundMotionTask extends TaskHandler {
   Future<bool> _consented() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    return (prefs.getBool('settings.crowdsourcing') ?? true) &&
-        (prefs.getBool(MobileSettings.backgroundCrowdsourcingKey) ?? false);
+    return prefs.getString('privacy.choice_version') == '2026-11-26.1' &&
+        (prefs.getBool('settings.crowdsourcing') ?? false) &&
+        (prefs.getBool(MobileSettings.backgroundCrowdsourcingKey) ?? false) &&
+        await _api.parentalParticipationIsCurrent();
   }
 
   @override

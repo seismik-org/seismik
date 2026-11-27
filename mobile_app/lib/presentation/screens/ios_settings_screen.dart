@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/map_launcher.dart';
+import '../../services/privacy_disclosure.dart';
 import '../../services/app_links.dart';
 import 'government_sources_screen.dart';
 import '../../state/mobile_settings.dart';
@@ -101,8 +102,13 @@ class IosSettingsScreen extends StatelessWidget {
                 _SwitchRow(
                   label: 'Detección colaborativa',
                   value: settings.crowdsourcingEnabled,
-                  onChanged: (value) =>
-                      unawaited(settings.setCrowdsourcingEnabled(value)),
+                  onChanged: (value) async {
+                    if (value &&
+                        !await confirmCollaborativeParticipation(context)) {
+                      return;
+                    }
+                    await settings.setCrowdsourcingEnabled(value);
+                  },
                 ),
                 _SwitchRow(
                   label: 'Ubicación precisa en reportes',
@@ -182,6 +188,7 @@ class IosSettingsScreen extends StatelessWidget {
                   ('Privacidad', AppLinks.privacy),
                   ('Código fuente y licencia', AppLinks.source),
                   ('Eliminar mi cuenta', AppLinks.deleteAccount),
+                  ('Peticiones, quejas y reclamos (PQRS)', AppLinks.pqrs),
                 ])
                   CupertinoListTile(
                     title: Text(link.$1),

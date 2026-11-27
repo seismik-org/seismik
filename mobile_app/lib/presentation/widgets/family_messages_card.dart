@@ -97,6 +97,52 @@ class _FamilyConversationsCardState extends State<FamilyConversationsCard> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(_notice!),
                   ),
+                if (_recipient != null)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final blocked in [true, false])
+                        TextButton(
+                          onPressed: widget.active && widget.hasSignal
+                              ? () async {
+                                  final recipient = _recipient!;
+                                  try {
+                                    await widget.api.setFamilyMessageBlock(
+                                      recipient,
+                                      blocked,
+                                    );
+                                    if (mounted) {
+                                      setState(
+                                        () => _notice = blocked
+                                            ? 'Mensajes bloqueados. No oculta los avisos de seguridad de la familia.'
+                                            : 'Mensajes permitidos.',
+                                      );
+                                    }
+                                  } catch (_) {
+                                    if (mounted) {
+                                      setState(
+                                        () => _notice =
+                                            'No se pudo actualizar el bloqueo. Inténtalo de nuevo con conexión.',
+                                      );
+                                    }
+                                  }
+                                }
+                              : null,
+                          child: Text(
+                            blocked ? 'Bloquear mensajes' : 'Permitir mensajes',
+                          ),
+                        ),
+                    ],
+                  ),
+                TextButton(
+                  onPressed: () => launchUrl(
+                    Uri.parse(
+                      'mailto:support@seismik.org?subject=Reporte%20de%20abuso%20en%20Familia',
+                    ),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  child: const Text('Informar un problema o abuso'),
+                ),
               ],
             ),
           ),

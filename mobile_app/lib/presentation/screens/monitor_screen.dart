@@ -214,7 +214,11 @@ class _MonitorScreenState extends State<MonitorScreen> {
             circles: perimeters,
             clusterManagers: _clusterManagers,
             onTap: (_) => state.selectEvent(null),
-            myLocationEnabled: hasPosition,
+            myLocationEnabled:
+                hasPosition &&
+                context.read<SeismikState>().settings.permits(
+                  'precise_location',
+                ),
             myLocationButtonEnabled: hasPosition,
             compassEnabled: false,
             zoomControlsEnabled: false,

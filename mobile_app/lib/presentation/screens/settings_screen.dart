@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/map_launcher.dart';
+import '../../services/privacy_disclosure.dart';
 import '../../services/app_links.dart';
 import '../../services/background_motion_service.dart';
 import '../../state/mobile_settings.dart';
@@ -367,11 +368,16 @@ class SettingsScreen extends StatelessWidget {
             children: <Widget>[
               SwitchListTile.adaptive(
                 value: settings.crowdsourcingEnabled,
-                onChanged: (value) =>
-                    unawaited(settings.setCrowdsourcingEnabled(value)),
+                onChanged: (value) async {
+                  if (value &&
+                      !await confirmCollaborativeParticipation(context)) {
+                    return;
+                  }
+                  await settings.setCrowdsourcingEnabled(value);
+                },
                 title: const Text('Detección colaborativa'),
                 subtitle: const Text(
-                  'Activa o detiene realmente el acelerómetro de Seismik.',
+                  'Voluntaria. Requiere autorización; puedes retirarla aquí sin desactivar las alertas.',
                 ),
               ),
               if (Platform.isAndroid) ...[
@@ -450,6 +456,7 @@ class SettingsScreen extends StatelessWidget {
                 ('Privacidad', AppLinks.privacy),
                 ('Código fuente y licencia', AppLinks.source),
                 ('Eliminar mi cuenta', AppLinks.deleteAccount),
+                ('Peticiones, quejas y reclamos (PQRS)', AppLinks.pqrs),
               ])
                 ListTile(
                   title: Text(link.$1),

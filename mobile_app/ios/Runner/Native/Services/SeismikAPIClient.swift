@@ -99,6 +99,7 @@ public final class SeismikOAuthSignIn: NSObject, ASWebAuthenticationPresentation
 }
 
 public struct FamilyChatMessage: Codable, Identifiable, Equatable {
+    public var recipientId: String? = nil
     public let messageId: String
     public let senderId: String
     public let displayName: String
@@ -110,12 +111,14 @@ public struct FamilyChatMessage: Codable, Identifiable, Equatable {
     public var id: String { messageId + senderId }
     enum CodingKeys: String, CodingKey {
         case text
+        case recipientId = "recipient_id"
         case messageId = "message_id", senderId = "sender_id", displayName = "display_name"
         case createdAt = "created_at", acceptedAt = "accepted_at", expiresAt = "expires_at", isYou = "is_you"
     }
 }
 
 public struct PendingFamilyMessage: Codable, Identifiable, Equatable {
+    public var recipientId: String? = nil
     public let messageId: String
     public let circleId: String
     public let senderId: String
@@ -124,6 +127,7 @@ public struct PendingFamilyMessage: Codable, Identifiable, Equatable {
     public var id: String { messageId }
     enum CodingKeys: String, CodingKey {
         case text
+        case recipientId = "recipient_id"
         case messageId = "message_id", circleId = "circle_id", senderId = "sender_id", createdAt = "created_at"
     }
 }
@@ -413,6 +417,9 @@ public final class SeismikAPIClient {
         alertRadiusKm: Double = 250.0,
         criticalAlertsAuthorized: Bool = false
     ) async throws -> Bool {
+        guard NativePrivacyAccess.isAuthorized() else {
+            throw SeismikAPIError.rejected(status: 403, message: "Revisa primero la autorización de las funciones personales")
+        }
         let integrityToken: String
         do {
             integrityToken = try await currentAppCheckToken()
@@ -427,10 +434,16 @@ public final class SeismikAPIClient {
         let url = baseURL.appendingPathComponent("v1/devices/register")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        if UserDefaults.standard.string(forKey: NativePrivacyAccess.modeKey) == "parental",
+           let credential = try keychain.string(for: NativePrivacyAccess.credentialKey) {
+            request.setValue(credential, forHTTPHeaderField: "X-Seismik-Parental-Authorization")
+        }
 
         var registrationPayload: [String: Any] = [
             "device_id": deviceId,
             "platform": "ios",
+            "privacy_access_mode": UserDefaults.standard.string(forKey: NativePrivacyAccess.modeKey) ?? "adult",
+            "privacy_access_version": NativePrivacyAccess.version,
             "country_code": countryCode.uppercased(),
             "critical_alerts_authorized": criticalAlertsAuthorized,
             "receive_early_alerts": receiveEarlyAlerts,
@@ -447,8 +460,8 @@ public final class SeismikAPIClient {
             registrationPayload["apns_token"] = pushToken
         }
         if let latitude, let longitude {
-            registrationPayload["latitude"] = latitude
-            registrationPayload["longitude"] = longitude
+            registrationPayload["latitude"] = NativePrivacyAccess.coordinate(latitude)
+            registrationPayload["longitude"] = NativePrivacyAccess.coordinate(longitude)
         } else {
             registrationPayload["zone_id"] = zoneId ?? "global"
         }
@@ -611,19 +624,24 @@ public final class SeismikAPIClient {
 
     /// Envía un reporte de sismo sentido; si no hay red, lo guarda para después.
     public func submitFeltReport(_ report: FeltReportPayload) async throws -> ReportSubmission {
-        let body = try encoder.encode(report)
+        guard NativePrivacyAccess.permits("voluntary_reports") else { throw SeismikAPIError.rejected(status: 403, message: "El representante no ha autorizado los reportes") }
+        let body = try NativePrivacyAccess.limitedBody(encoder.encode(report))
         return try await submit(kind: .felt, reportId: report.reportId, body: body)
     }
 
     /// Envía un reporte de daños; si no hay red, lo guarda para después.
     public func submitDamageReport(_ report: DamageReportPayload) async throws -> ReportSubmission {
-        let body = try encoder.encode(report)
+        guard NativePrivacyAccess.permits("voluntary_reports") else { throw SeismikAPIError.rejected(status: 403, message: "El representante no ha autorizado los reportes") }
+        let body = try NativePrivacyAccess.limitedBody(encoder.encode(report))
         return try await submit(kind: .damage, reportId: report.reportId, body: body)
     }
 
     /// Reenvía los reportes que quedaron guardados sin conexión.
     @discardableResult
     public func flushPendingReports() async -> QueueFlushResult {
+        guard NativePrivacyAccess.permits("voluntary_reports") else {
+            return QueueFlushResult(sent: 0, remaining: queue.pendingCount, discarded: 0, lastError: "Los reportes guardados esperan autorización; no se han eliminado.")
+        }
         if offlineEmergencyMode {
             return QueueFlushResult(sent: 0, remaining: queue.pendingCount, discarded: 0, lastError: nil)
         }
@@ -663,6 +681,8 @@ public final class SeismikAPIClient {
     /// rechazo definitivo de una caída de red.
     @discardableResult
     private func deliver(kind: PendingReportKind, body: Data) async throws -> Bool {
+        guard NativePrivacyAccess.permits("voluntary_reports") else { throw URLError(.userAuthenticationRequired) }
+        let body = try NativePrivacyAccess.limitedBody(body)
         let url = baseURL.appendingPathComponent(kind.path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -870,10 +890,11 @@ public final class SeismikAPIClient {
                                  body: ["enabled": enabled])
     }
 
-    public func fetchFamilyMessages(senderId: String, circleId: String) async throws -> [FamilyChatMessage] {
+    public func fetchFamilyMessages(senderId: String, circleId: String, recipientId: String? = nil) async throws -> [FamilyChatMessage] {
         var request = try accountRequest(path: "v1/family/messages")
         var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "sender_id", value: senderId)]
+        if let recipientId { components.queryItems?.append(URLQueryItem(name: "recipient_id", value: recipientId)) }
         request.url = components.url
         request.timeoutInterval = 10
         let (data, response) = try await sendAccountRequest(request)
@@ -891,6 +912,10 @@ public final class SeismikAPIClient {
         request.httpBody = try JSONEncoder().encode(message)
         let (data, response) = try await sendAccountRequest(request)
         try assertSuccess(response, data: data)
+    }
+
+    public func blockFamilyMessages(recipientId: String, blocked: Bool) async throws {
+        _ = try await familySend(path: "v1/family/messages/block", method: "POST", body: ["recipient_id": recipientId, "blocked": blocked])
     }
 
     /// «Estoy bien» o «Necesito ayuda». Con coordenadas las comparte con la
@@ -934,12 +959,15 @@ public final class SeismikAPIClient {
         pgaG: Double,
         at moment: Date
     ) async -> Bool {
+        guard NativePrivacyAccess.permits("collaborative_detection"),
+              UserDefaults.standard.bool(forKey: "seismik.crowdsourcing_enabled"),
+              UserDefaults.standard.string(forKey: NativePrivacyAccess.sensorVersionKey) == NativePrivacyAccess.version else { return false }
         guard let secret = crowdToken else { return false }
         let milliseconds = Int(moment.timeIntervalSince1970 * 1000)
         let payload: [String: Any] = [
             "device_id": deviceId,
-            "lat": latitude,
-            "lon": longitude,
+            "lat": NativePrivacyAccess.coordinate(latitude),
+            "lon": NativePrivacyAccess.coordinate(longitude),
             "pga": pgaG,
             "timestamp": milliseconds
         ]
@@ -965,6 +993,15 @@ public final class SeismikAPIClient {
 
     // MARK: - Auxiliares Criptográficos y de Caché
 
+    public func syncPrivacyChoices(enabled: Bool) async throws {
+        var request = try deviceRequest(path: "v1/devices/privacy")
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["version": NativePrivacyAccess.version,
+            "crowdsourcing": enabled, "background": false, "source": "settings"])
+        let (data, response) = try await session.data(for: request)
+        try assertSuccess(response, data: data)
+    }
+
     private func hmacSha256Hex(secret: String, timestamp: String, body: Data) -> String {
         let key = SymmetricKey(data: Data(secret.utf8))
         var message = Data(timestamp.utf8)
@@ -987,6 +1024,9 @@ public final class SeismikAPIClient {
     /// Búsqueda de familiares exige cuenta. La sesión del dispositivo la
     /// acompaña cuando existe, para asociar el teléfono que recibe los avisos.
     private func accountRequest(path: String, requireDevice: Bool = false) throws -> URLRequest {
+        if path.hasPrefix("v1/family"), !NativePrivacyAccess.permits("family") {
+            throw SeismikAPIError.rejected(status: 403, message: "Familia necesita autorización vigente del representante")
+        }
         guard let accountToken = accountSessionToken else {
             throw SeismikAPIError.accountRequired
         }
@@ -1007,7 +1047,7 @@ public final class SeismikAPIClient {
     private func familySend(path: String, method: String, body: [String: Any]) async throws -> Data {
         var request = try accountRequest(path: path)
         request.httpMethod = method
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try NativePrivacyAccess.limitedBody(JSONSerialization.data(withJSONObject: body))
         let (data, response) = try await sendAccountRequest(request)
         try assertSuccess(response, data: data)
         return data

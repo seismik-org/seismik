@@ -300,7 +300,11 @@ class EventDetailScreen extends StatelessWidget {
                           ),
                   ),
                   circles: perimeterCircles(event),
-                  myLocationEnabled: position != null,
+                  myLocationEnabled:
+                      position != null &&
+                      context.read<SeismikState>().settings.permits(
+                        'precise_location',
+                      ),
                   myLocationButtonEnabled: false,
                   markers: <Marker>{
                     Marker(

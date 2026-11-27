@@ -75,6 +75,7 @@ class FamilyState extends ChangeNotifier {
   ApiClient get _api => seismik.api;
 
   Future<void> initialize() async {
+    if (!seismik.settings.permits('family')) return;
     try {
       account = await _api.currentAccount();
     } catch (_) {
@@ -87,6 +88,12 @@ class FamilyState extends ChangeNotifier {
   }
 
   Future<void> signIn({String provider = 'google'}) async {
+    if (!seismik.settings.permits('family')) {
+      error =
+          'Tu representante no autorizó Familia. Puede revisar los permisos en Mi cuenta.';
+      _notify();
+      return;
+    }
     if (signingIn) return;
     signingIn = true;
     error = null;

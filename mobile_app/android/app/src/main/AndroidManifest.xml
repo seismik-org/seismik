@@ -31,6 +31,8 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:usesCleartextTraffic="false">
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
         <!-- User-initiated, visible earthquake motion monitoring; not dataSync
              (which is time-limited). No boot launch or background location grant. -->
         <service

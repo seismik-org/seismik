@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		795D7682C5B220651D12BBEA /* NativePrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785D7682C5B220651D12BBEA /* NativePrivacy.swift */; };
         ACF000012026091300000001 /* FeltArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF000022026091300000001 /* FeltArea.swift */; };
 		79F54301D6269A7BE803A417 /* GoogleMapsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78F54301D6269A7BE803A417 /* GoogleMapsBridge.swift */; };
 		79E41A869086290EE994EB73 /* AlertSoundPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E41A869086290EE994EB73 /* AlertSoundPlayer.swift */; };
@@ -74,6 +75,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		785D7682C5B220651D12BBEA /* NativePrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Native/Services/NativePrivacy.swift"; sourceTree = "<group>"; };
         ACF000022026091300000001 /* FeltArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Native/Services/FeltArea.swift"; sourceTree = "<group>"; };
 		78F54301D6269A7BE803A417 /* GoogleMapsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Native/Services/GoogleMapsBridge.swift"; sourceTree = "<group>"; };
 		78E41A869086290EE994EB73 /* AlertSoundPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Native/Services/AlertSoundPlayer.swift"; sourceTree = "<group>"; };
@@ -181,6 +183,7 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				785D7682C5B220651D12BBEA /* NativePrivacy.swift */,
 				78F54301D6269A7BE803A417 /* GoogleMapsBridge.swift */,
 				78E41A869086290EE994EB73 /* AlertSoundPlayer.swift */,
                 ACF000022026091300000001 /* FeltArea.swift */,
@@ -383,6 +386,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				795D7682C5B220651D12BBEA /* NativePrivacy.swift in Sources */,
 				79F54301D6269A7BE803A417 /* GoogleMapsBridge.swift in Sources */,
 				79E41A869086290EE994EB73 /* AlertSoundPlayer.swift in Sources */,
                 ACF000012026091300000001 /* FeltArea.swift in Sources */,

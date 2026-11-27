@@ -43,8 +43,9 @@ public final class LocationManager: NSObject, ObservableObject, CLLocationManage
 
     /// Inicia el seguimiento ligero de la posición del usuario.
     public func startUpdating() {
+        guard NativePrivacyAccess.isAuthorized() else { return }
         if let cached = manager.location?.coordinate {
-            self.userCoordinate = cached
+            self.userCoordinate = CLLocationCoordinate2D(latitude: NativePrivacyAccess.coordinate(cached.latitude), longitude: NativePrivacyAccess.coordinate(cached.longitude))
         }
         manager.startUpdatingLocation()
     }
@@ -59,16 +60,16 @@ public final class LocationManager: NSObject, ObservableObject, CLLocationManage
     public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         DispatchQueue.main.async {
             self.authorizationStatus = manager.authorizationStatus
-            if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+            if NativePrivacyAccess.isAuthorized(), manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
                 manager.startUpdatingLocation()
             }
         }
     }
 
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last else { return }
+        guard NativePrivacyAccess.isAuthorized(), let latest = locations.last else { return }
         DispatchQueue.main.async {
-            self.userCoordinate = latest.coordinate
+            self.userCoordinate = CLLocationCoordinate2D(latitude: NativePrivacyAccess.coordinate(latest.coordinate.latitude), longitude: NativePrivacyAccess.coordinate(latest.coordinate.longitude))
         }
     }
 

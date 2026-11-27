@@ -70,6 +70,10 @@ public final class MotionDetector {
 
     /// Empieza a escuchar el acelerómetro del usuario, sin gravedad.
     public func start() {
+        guard NativePrivacyAccess.permits("collaborative_detection"),
+              UserDefaults.standard.string(forKey: NativePrivacyAccess.sensorVersionKey) == NativePrivacyAccess.version,
+              UserDefaults.standard.bool(forKey: "seismik.crowdsourcing_enabled"),
+              UIApplication.shared.applicationState == .active else { stop(); return }
         guard !isRunning, motion.isDeviceMotionAvailable else { return }
         UIDevice.current.isBatteryMonitoringEnabled = true
         refreshCharging()

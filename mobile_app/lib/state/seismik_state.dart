@@ -210,7 +210,28 @@ class SeismikState extends ChangeNotifier with WidgetsBindingObserver {
   bool initializing = true;
   bool networkOnline = false;
   String? statusMessage;
-  Position? position;
+  Position? _position;
+  Position? get position => _position;
+  set position(Position? value) {
+    if (value == null || settings.permits('precise_location')) {
+      _position = value;
+      return;
+    }
+    _position = Position(
+      latitude: (value.latitude * 100).round() / 100,
+      longitude: (value.longitude * 100).round() / 100,
+      timestamp: value.timestamp,
+      accuracy: value.accuracy < 1000 ? 1000 : value.accuracy,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+      isMocked: value.isMocked,
+    );
+  }
+
   List<SeismicStation> stations = <SeismicStation>[];
   List<SeismicEvent> recentEvents = <SeismicEvent>[];
   SeismicEvent? activeAlert;
@@ -422,8 +443,16 @@ class SeismikState extends ChangeNotifier with WidgetsBindingObserver {
         if (!settings.crowdsourcingEnabled || position == null) {
           await accelerometer.stop();
           await BackgroundMotionService.stop();
-        } else if (Platform.isAndroid &&
-            settings.backgroundCrowdsourcingEnabled) {
+        }
+        // A failed receipt must never keep an optional sensor running. Stopping
+        // locally is immediate; revocation sync retries after registration.
+        await api.recordPrivacyChoices(
+          crowdsourcing: settings.crowdsourcingEnabled,
+          background: settings.backgroundCrowdsourcingEnabled,
+          source: settings.privacyDecisionAt == null ? 'upgrade' : 'settings',
+        );
+        if (!settings.crowdsourcingEnabled || position == null) return;
+        if (Platform.isAndroid && settings.backgroundCrowdsourcingEnabled) {
           await accelerometer.stop();
           if (_visible) await BackgroundMotionService.start(api);
         } else {
@@ -435,6 +464,8 @@ class SeismikState extends ChangeNotifier with WidgetsBindingObserver {
           }
         }
       } catch (error) {
+        await accelerometer.stop();
+        await BackgroundMotionService.stop();
         BackgroundMotionService.status.value = 'Sensor detenido: $error';
         await settings.setBackgroundCrowdsourcingEnabled(false);
       }
@@ -615,6 +646,13 @@ class SeismikState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _sendPending(PendingReport report) async {
+    if (!settings.permits('voluntary_reports') ||
+        (report.payload['location_precision'] == 'precise' &&
+            !settings.permits('precise_location'))) {
+      throw StateError(
+        'El reporte sigue guardado: falta autorización para enviarlo. Revisa los permisos o cancélalo.',
+      );
+    }
     try {
       await api.sendReport(report.kind.path, report.payload);
     } on SeismikApiException catch (error) {
@@ -663,6 +701,12 @@ class SeismikState extends ChangeNotifier with WidgetsBindingObserver {
     required bool preciseLocation,
     bool emergencyActionRecommended = false,
   }) async {
+    if (!settings.permits('voluntary_reports') ||
+        (preciseLocation && !settings.permits('precise_location'))) {
+      throw StateError(
+        'Tu representante no autorizó este uso. Revisa los permisos en Mi cuenta.',
+      );
+    }
     if (offlineEmergencyMode) {
       return _queueReport(
         kind: kind,

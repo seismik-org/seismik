@@ -36,6 +36,7 @@ jobs:
           channel: stable
           cache: true
       - name: Import distribution certificate and provisioning profile
+        id: signing
         env:
           IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
@@ -67,6 +68,12 @@ jobs:
           security list-keychain -d user -s "$keychain_path"
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           profile_uuid=$(security cms -D -i "$profile_path" | plutil -extract UUID raw -)
+          security cms -D -i "$profile_path" > "$RUNNER_TEMP/profile.plist"
+          if /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.usernotifications.critical-alerts' "$RUNNER_TEMP/profile.plist" 2>/dev/null | grep -qx true; then
+            echo 'critical_available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'critical_available=false' >> "$GITHUB_OUTPUT"
+          fi
           if [[ "${{ inputs.critical_alerts_approved }}" == "true" ]]; then
             # Approval on the developer account does not update an old profile.
             security cms -D -i "$profile_path" > "$RUNNER_TEMP/profile.plist"
@@ -90,7 +97,7 @@ jobs:
           printf '\nDEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID" >> ios/Flutter/Seismik.xcconfig
           # Use the imported App Store distribution profile instead of Xcode's automatic (development) signing.
           printf '\nCODE_SIGN_STYLE = Manual\nCODE_SIGN_IDENTITY = Apple Distribution\nPROVISIONING_PROFILE_SPECIFIER = Seismik App Store Connect\n' >> ios/Flutter/Seismik.xcconfig
-          if [[ "${{ inputs.critical_alerts_approved }}" != "true" ]]; then
+          if [[ "${{ steps.signing.outputs.critical_available }}" != "true" ]]; then
             sed -i '' 's#^SEISMIK_ENTITLEMENTS_FILE = .*#SEISMIK_ENTITLEMENTS_FILE = Runner.basic.entitlements#' ios/Flutter/Release.xcconfig
           fi
           sed "s/__APPLE_TEAM_ID__/$APPLE_TEAM_ID/g" ios/ExportOptions.plist.template > ios/ExportOptions.plist
@@ -105,9 +112,24 @@ jobs:
           app=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
           codesign -d --entitlements :- "$app" > "$RUNNER_TEMP/entitlements.plist" 2> "$RUNNER_TEMP/codesign.log"
           plutil -p "$RUNNER_TEMP/entitlements.plist" | grep -q 'aps-environment'
-          if [[ "${{ inputs.critical_alerts_approved }}" == "true" ]]; then
+          if [[ "${{ steps.signing.outputs.critical_available }}" == "true" ]]; then
             /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.usernotifications.critical-alerts' "$RUNNER_TEMP/entitlements.plist" | grep -qx true
           fi
+      - name: Run native privacy and continuity tests before upload
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for key,group in devices.items() if "iOS" in key for d in group if d["name"].startswith("iPhone")))')
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Debug -destination "platform=iOS Simulator,id=$simulator" \
+            -parallel-testing-enabled NO -resultBundlePath build/NativePrivacyTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seismik-native-privacy-tests
+          path: mobile_app/build/NativePrivacyTests.xcresult
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: seismik-ios-ipa

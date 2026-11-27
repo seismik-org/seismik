@@ -126,6 +126,7 @@ class NotificationService {
 
   Future<void> _initialize() async {
     await FirebaseRuntime.ensureReady();
+    await FirebaseMessaging.instance.setAutoInitEnabled(true);
     // A prior partial startup may have attached listeners before failing.
     for (final subscription in _subscriptions) {
       await subscription.cancel();

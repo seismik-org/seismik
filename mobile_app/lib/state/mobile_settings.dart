@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/map_launcher.dart';
+import '../services/privacy_disclosure.dart';
 
 class MobileSettings extends ChangeNotifier {
   static const String _themeKey = 'settings.theme_mode';
@@ -40,7 +41,11 @@ class MobileSettings extends ChangeNotifier {
 
   ThemeMode themeMode = ThemeMode.system;
   bool useDynamicColor = true;
-  bool crowdsourcingEnabled = true;
+  bool crowdsourcingEnabled = false;
+  String? privacyDecisionAt;
+  Set<String>? parentalPurposes;
+  bool permits(String purpose) =>
+      parentalPurposes == null || parentalPurposes!.contains(purpose);
   bool backgroundCrowdsourcingEnabled = false;
   bool preciseLocationByDefault = false;
   double minimumHistoryMagnitude = 2.5;
@@ -60,15 +65,31 @@ class MobileSettings extends ChangeNotifier {
 
   Future<void> load() async {
     final SharedPreferences preferences = await SharedPreferences.getInstance();
+    parentalPurposes =
+        preferences.getString('privacy.access_mode') == 'parental'
+        ? (preferences.getStringList('privacy.parental_purposes') ?? <String>[])
+              .toSet()
+        : null;
     themeMode = switch (preferences.getString(_themeKey)) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
     useDynamicColor = preferences.getBool(_dynamicColorKey) ?? true;
-    crowdsourcingEnabled = preferences.getBool(_crowdsourcingKey) ?? true;
+    // An old enabled default is not evidence of an informed decision.
+    final bool currentChoice =
+        preferences.getString('privacy.choice_version') == privacyChoiceVersion;
+    crowdsourcingEnabled =
+        currentChoice && (preferences.getBool(_crowdsourcingKey) ?? false);
+    privacyDecisionAt = preferences.getString('privacy.choice_at');
     backgroundCrowdsourcingEnabled =
-        preferences.getBool(backgroundCrowdsourcingKey) ?? false;
+        currentChoice &&
+        crowdsourcingEnabled &&
+        (preferences.getBool(backgroundCrowdsourcingKey) ?? false);
+    if (!currentChoice) {
+      await preferences.setBool(_crowdsourcingKey, false);
+      await preferences.setBool(backgroundCrowdsourcingKey, false);
+    }
     preciseLocationByDefault =
         preferences.getBool(_preciseLocationKey) ?? false;
     minimumHistoryMagnitude =
@@ -129,19 +150,33 @@ class MobileSettings extends ChangeNotifier {
   }
 
   Future<void> setCrowdsourcingEnabled(bool value) async {
+    if (value && !permits('collaborative_detection')) return;
     if (crowdsourcingEnabled == value) return;
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.setBool(_crowdsourcingKey, value);
+    await _recordPrivacyDecision(preferences);
+    if (!value) {
+      backgroundCrowdsourcingEnabled = false;
+      await preferences.setBool(backgroundCrowdsourcingKey, false);
+    }
     crowdsourcingEnabled = value;
     notifyListeners();
   }
 
   Future<void> setBackgroundCrowdsourcingEnabled(bool value) async {
+    if (value && !crowdsourcingEnabled) return;
     if (backgroundCrowdsourcingEnabled == value) return;
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.setBool(backgroundCrowdsourcingKey, value);
+    await _recordPrivacyDecision(preferences);
     backgroundCrowdsourcingEnabled = value;
     notifyListeners();
+  }
+
+  Future<void> _recordPrivacyDecision(SharedPreferences preferences) async {
+    privacyDecisionAt = DateTime.now().toUtc().toIso8601String();
+    await preferences.setString('privacy.choice_version', privacyChoiceVersion);
+    await preferences.setString('privacy.choice_at', privacyDecisionAt!);
   }
 
   /// The notification stop button changes the preference in another isolate.
@@ -156,6 +191,7 @@ class MobileSettings extends ChangeNotifier {
   }
 
   Future<void> setPreciseLocationByDefault(bool value) async {
+    if (value && !permits('precise_location')) return;
     if (preciseLocationByDefault == value) return;
     preciseLocationByDefault = value;
     notifyListeners();
@@ -253,5 +289,22 @@ class MobileSettings extends ChangeNotifier {
     notifyListeners();
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.setBool(_governmentNoticeSeenKey, true);
+  }
+
+  Future<void> setParentalPurposes(List<String>? values) async {
+    parentalPurposes = values?.toSet();
+    final prefs = await SharedPreferences.getInstance();
+    if (values == null) {
+      await prefs.remove('privacy.parental_purposes');
+    } else {
+      await prefs.setStringList('privacy.parental_purposes', values);
+      if (!permits('collaborative_detection')) {
+        await setCrowdsourcingEnabled(false);
+      }
+      if (!permits('precise_location')) {
+        await setPreciseLocationByDefault(false);
+      }
+    }
+    notifyListeners();
   }
 }

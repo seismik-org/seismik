@@ -20,6 +20,7 @@ import 'presentation/screens/felt_report_screen.dart';
 import 'presentation/screens/government_sources_screen.dart';
 import 'presentation/screens/ios_settings_screen.dart';
 import 'presentation/screens/monitor_screen.dart';
+import 'presentation/screens/privacy_entry_screen.dart';
 import 'presentation/screens/offline_emergency_screen.dart';
 import 'presentation/widgets/emergency_banner.dart';
 import 'presentation/widgets/bottom_navigation.dart';
@@ -36,7 +37,12 @@ Future<void> main() async {
   SeismikConstants.validateBuildConfiguration();
   final MobileSettings settings = MobileSettings();
   await settings.load();
-  runApp(SeismikApp(settings: settings));
+  runApp(
+    PrivacyEntry(
+      settings: settings,
+      authorizedApp: SeismikApp(settings: settings),
+    ),
+  );
 }
 
 class SeismikApp extends StatelessWidget {

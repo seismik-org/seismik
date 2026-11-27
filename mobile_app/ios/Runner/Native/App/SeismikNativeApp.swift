@@ -82,6 +82,7 @@ public struct SeismikNativeAppRoot: View {
             Task {
                 await state.updateRegistration()
                 await state.refreshData()
+                state.syncCrowdsourcing()
             }
         }
         .task {

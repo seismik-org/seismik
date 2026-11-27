@@ -6,6 +6,7 @@ abstract final class AppLinks {
   static const privacy = 'https://seismik.org/terms-of-privacy';
   static const source = 'https://github.com/seismik-org/seismik';
   static const deleteAccount = 'https://seismik.org/delete-account/';
+  static const pqrs = 'https://pqrs.seismik.org/';
 
   static Future<void> open(BuildContext context, String url) async {
     try {

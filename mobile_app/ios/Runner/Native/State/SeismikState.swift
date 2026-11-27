@@ -4,6 +4,7 @@ import Foundation
 import Network
 import SwiftUI
 import UserNotifications
+import UIKit
 
 /// Cuándo está activo el modo de emergencia: solo, sin señal; apagado, con señal. La persona puede dejarlo fijo
 /// (por ejemplo con una señal tan débil que nada carga) y entonces sólo ella lo apaga.
@@ -138,7 +139,7 @@ public final class SeismikState: ObservableObject {
     @AppStorage("seismik.receive_official_updates") public var receiveOfficialUpdates: Bool = true
     @AppStorage("seismik.map_provider") public var mapProvider: String = "system"
     @AppStorage("seismik.app_map_type") public var appMapType: String = "standard"
-    @AppStorage("seismik.crowdsourcing_enabled") public var crowdsourcingEnabled: Bool = true
+    @AppStorage("seismik.crowdsourcing_enabled") public var crowdsourcingEnabled: Bool = false
     @AppStorage("seismik.precise_location") public var preciseLocationByDefault: Bool = false
     @AppStorage("seismik.history_sources") public var historySourcesRaw: String = "sgc_colombia,usgs_global,emsc_global,seismik_seedlink_preliminary"
     @AppStorage("seismik.emsc_history_migrated") private var emscHistoryMigrated: Bool = false
@@ -157,6 +158,9 @@ public final class SeismikState: ObservableObject {
     private var registrationPending = false
 
     public init() {
+        if UserDefaults.standard.string(forKey: NativePrivacyAccess.sensorVersionKey) != NativePrivacyAccess.version {
+            crowdsourcingEnabled = false
+        }
         self.events = apiClient.cachedEvents()
         self.lastUpdated = apiClient.cachedEventsDate
         self.isOnline = false
@@ -207,6 +211,7 @@ public final class SeismikState: ObservableObject {
     /// registrar el dispositivo, un cambio de preferencia no llegaría al
     /// despachador y la persona seguiría recibiendo lo mismo que antes.
     public func updateRegistration() async {
+        guard NativePrivacyAccess.isAuthorized() else { motion.stop(); return }
         guard !registrationInProgress else {
             // APNs/preferences may change while App Check or registration is awaiting.
             registrationPending = true
@@ -294,11 +299,21 @@ public final class SeismikState: ObservableObject {
 
     /// Arranca o detiene la detección colaborativa según la preferencia.
     public func syncCrowdsourcing() {
-        guard crowdsourcingEnabled, isRegistered else {
-            motion.stop()
-            return
+        motion.stop()
+        guard isRegistered else { return }
+        let desired = crowdsourcingEnabled
+            && UserDefaults.standard.string(forKey: NativePrivacyAccess.sensorVersionKey) == NativePrivacyAccess.version
+            && NativePrivacyAccess.permits("collaborative_detection")
+        Task {
+            do {
+                try await apiClient.syncPrivacyChoices(enabled: desired)
+                if desired, crowdsourcingEnabled, NativePrivacyAccess.permits("collaborative_detection"),
+                   UIApplication.shared.applicationState == .active { motion.start() }
+            } catch {
+                motion.stop()
+                syncMessage = "No se pudo confirmar la participación voluntaria; los sensores siguen apagados."
+            }
         }
-        motion.start()
     }
 
     /// Aplica un cambio de preferencias de alerta: lo persiste en el servidor.

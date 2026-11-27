@@ -27,12 +27,12 @@ import SwiftUI
     // antes de crear la app Firebase para que el primer registro sea verificable.
     // A missing configuration must not abort the process. Registration retries
     // the same preparation and reports a configuration error, not a signal error.
-    try? SeismikFirebaseRuntime.prepare()
+    if NativePrivacyAccess.isAuthorized() { try? SeismikFirebaseRuntime.prepare() }
 
     GeneratedPluginRegistrant.register(with: self)
     let launched = super.application(application, didFinishLaunchingWithOptions: launchOptions)
 
-    if let notification = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+    if NativePrivacyAccess.isAuthorized(), let notification = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
       Task { @MainActor in
         SeismikState.shared.handleRemoteNotification(notification)
       }
@@ -43,12 +43,12 @@ import SwiftUI
     // (PermissionsOnboardingView) y, después, Configuración: sin él los avisos
     // y los simulacros llegan al teléfono pero iOS no los muestra.
     UNUserNotificationCenter.current().delegate = SeismikNotificationPresenter.shared
-    application.registerForRemoteNotifications()
+    if NativePrivacyAccess.isAuthorized() { application.registerForRemoteNotifications() }
 
     // Doble garantía: asegura que la ventana principal muestre directamente
     // la app nativa en SwiftUI (SeismikNativeAppRoot) y jamás el FlutterViewController.
     let appWindow = self.window ?? UIWindow(frame: UIScreen.main.bounds)
-    appWindow.rootViewController = UIHostingController(rootView: SeismikNativeAppRoot())
+    appWindow.rootViewController = UIHostingController(rootView: NativePrivacyEntry())
     self.window = appWindow
     appWindow.makeKeyAndVisible()
 
@@ -59,6 +59,7 @@ import SwiftUI
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
+    guard NativePrivacyAccess.isAuthorized() else { return }
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
     let tokenHex = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
     UserDefaults.standard.set(tokenHex, forKey: "seismik.apns_device_token")
@@ -72,6 +73,7 @@ import SwiftUI
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
+    guard NativePrivacyAccess.isAuthorized() else { completionHandler(.noData); return }
     Task { @MainActor in
       SeismikState.shared.handleRemoteNotification(userInfo)
       await SeismikState.shared.syncMissedAlerts()

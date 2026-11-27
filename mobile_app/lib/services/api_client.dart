@@ -25,6 +25,7 @@ import 'adaptive_transfer.dart';
 import 'emergency_store.dart';
 import 'firebase_runtime.dart';
 import 'service_status.dart';
+import 'privacy_disclosure.dart';
 
 class SeismikApiException implements Exception {
   const SeismikApiException(this.message, this.statusCode, {this.code});
@@ -153,6 +154,64 @@ class ApiClient {
   DateTime? _stationsFetchedAt;
   String? _eventsCacheSignature;
   String? _accountToken;
+  DateTime? _parentalCheckedAt;
+  bool _parentalAllowed = false;
+
+  Future<bool> parentalParticipationIsCurrent() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (prefs.getString('privacy.access_mode') != 'parental') return true;
+    if (!(prefs.getStringList('privacy.parental_purposes') ?? []).contains(
+      'collaborative_detection',
+    )) {
+      return false;
+    }
+    final now = DateTime.now();
+    if (_parentalCheckedAt != null &&
+        now.difference(_parentalCheckedAt!) < const Duration(minutes: 1)) {
+      return _parentalAllowed;
+    }
+    _parentalCheckedAt = now;
+    _parentalAllowed = false;
+    try {
+      final credential = await _secureStorage.read(
+        key: 'privacy.parental_credential',
+      );
+      if (credential == null) return false;
+      final response = await _http
+          .get(
+            _uri('/v1/privacy/parental/status'),
+            headers: {'X-Seismik-Parental-Authorization': credential},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return false;
+      final data = _decode(response);
+      _parentalAllowed =
+          data['state'] == 'approved' &&
+          (data['purposes'] as List? ?? []).contains('collaborative_detection');
+    } catch (_) {
+      _parentalAllowed = false;
+    }
+    return _parentalAllowed;
+  }
+
+  Future<Map<String, dynamic>> _limitPersonalLocation(
+    Map<String, dynamic> payload,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('privacy.access_mode') != 'parental' ||
+        (prefs.getStringList('privacy.parental_purposes') ?? []).contains(
+          'precise_location',
+        )) {
+      return payload;
+    }
+    final result = Map<String, dynamic>.of(payload);
+    for (final key in ['lat', 'lon', 'latitude', 'longitude']) {
+      final value = result[key];
+      if (value is num) result[key] = (value * 100).round() / 100;
+    }
+    return result;
+  }
 
   /// Toda apertura salvo la primera ya tiene sesión: con ella los datos se
   /// pueden pedir sin esperar a que termine un registro nuevo.
@@ -168,6 +227,26 @@ class ApiClient {
 
   Future<String?> _deviceSession() async =>
       _sessionToken ??= await _secureStorage.read(key: _deviceSessionKey);
+
+  Future<void> recordPrivacyChoices({
+    required bool crowdsourcing,
+    required bool background,
+    required String source,
+  }) async {
+    final response = await _http
+        .post(
+          _uri('/v1/devices/privacy'),
+          headers: await _mobileHeaders(),
+          body: jsonEncode({
+            'version': privacyChoiceVersion,
+            'crowdsourcing': crowdsourcing,
+            'background': background,
+            'source': source,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decode(response);
+  }
 
   Future<String> ensureDeviceId() async {
     final SharedPreferences preferences = await SharedPreferences.getInstance();
@@ -266,11 +345,25 @@ class ApiClient {
       'app_attest_token': Platform.isIOS ? integrityToken : null,
       'play_integrity_token': Platform.isAndroid ? integrityToken : null,
     };
+    final accessPrefs = await SharedPreferences.getInstance();
+    final accessMode = accessPrefs.getString('privacy.access_mode');
+    if (accessMode != null) {
+      payload['privacy_access_mode'] = accessMode;
+      payload['privacy_access_version'] = accessPrefs.getString(
+        'privacy.access_version',
+      );
+    }
+    final parentalCredential = accessMode == 'parental'
+        ? await _secureStorage.read(key: 'privacy.parental_credential')
+        : null;
     final http.Response response = await _http
         .post(
           _uri('/v1/devices/register'),
-          headers: _jsonHeaders(),
-          body: jsonEncode(payload),
+          headers: {
+            ..._jsonHeaders(),
+            'X-Seismik-Parental-Authorization': ?parentalCredential,
+          },
+          body: jsonEncode(await _limitPersonalLocation(payload)),
         )
         .timeout(const Duration(seconds: 25));
     final Map<String, dynamic> decoded = _decode(response);
@@ -305,11 +398,13 @@ class ApiClient {
     }
     final timestamp = (DateTime.now().millisecondsSinceEpoch / 1000)
         .toStringAsFixed(3);
-    final body = jsonEncode(<String, dynamic>{
-      ...summary,
-      'device_id': await ensureDeviceId(),
-      if (!presence) 'report_id': const Uuid().v4(),
-    });
+    final body = jsonEncode(
+      await _limitPersonalLocation(<String, dynamic>{
+        ...summary,
+        'device_id': await ensureDeviceId(),
+        if (!presence) 'report_id': const Uuid().v4(),
+      }),
+    );
     final response = await _http
         .post(
           _uri('/v1/crowd/v2/${presence ? 'presence' : 'observation'}'),
@@ -344,13 +439,15 @@ class ApiClient {
       throw const SeismikApiException('Device is not registered', null);
     }
     final String deviceId = await ensureDeviceId();
-    final String body = jsonEncode(<String, dynamic>{
-      'device_id': deviceId,
-      'lat': latitude,
-      'lon': longitude,
-      'pga': pgaG,
-      'timestamp': timestampMilliseconds,
-    });
+    final String body = jsonEncode(
+      await _limitPersonalLocation(<String, dynamic>{
+        'device_id': deviceId,
+        'lat': latitude,
+        'lon': longitude,
+        'pga': pgaG,
+        'timestamp': timestampMilliseconds,
+      }),
+    );
     final List<int> bodyBytes = utf8.encode(body);
     final String timestamp = (timestampMilliseconds / 1000).toStringAsFixed(3);
     final String signature = SeismikSecurity.hmacSha256Hex(
@@ -569,7 +666,7 @@ class ApiClient {
     'country_code': countryCode.trim().toUpperCase(),
     'share_with_official_agencies': shareWithOfficialAgencies,
     'selected_agency_ids': selectedAgencyIds.toList()..sort(),
-    'consent_version': '2026-08',
+    'consent_version': privacyChoiceVersion,
     'comment': _nullIfBlank(comment),
   };
 
@@ -584,7 +681,7 @@ class ApiClient {
         null,
       );
     }
-    final String body = jsonEncode(payload);
+    final String body = jsonEncode(await _limitPersonalLocation(payload));
     final String timestamp = (DateTime.now().millisecondsSinceEpoch / 1000)
         .toStringAsFixed(3);
     final String signature = SeismikSecurity.hmacSha256Hex(
@@ -1040,6 +1137,17 @@ class ApiClient {
         .delete(_uri('/v1/family/location'), headers: await _accountHeaders())
         .timeout(const Duration(seconds: 8));
     if (response.statusCode != 204) _decode(response);
+  }
+
+  Future<void> setFamilyMessageBlock(String recipientId, bool blocked) async {
+    final response = await _http
+        .post(
+          _uri('/v1/family/messages/block'),
+          headers: await _accountHeaders(),
+          body: jsonEncode({'recipient_id': recipientId, 'blocked': blocked}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decode(response);
   }
 
   Future<void> setAutomaticFamilyLocation(bool enabled) async {

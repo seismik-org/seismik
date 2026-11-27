@@ -17,6 +17,8 @@ private struct FamilyMessagesNativeView: View {
     let uid: String
     let circleId: String
     let senderId: String
+    let members: [FamilyMember]
+    @State private var recipient = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var copy = FamilyMessageLocalCopy()
     @State private var draft = ""
@@ -26,11 +28,30 @@ private struct FamilyMessagesNativeView: View {
     @State private var isVisible = false
 
     private var storageKey: String {
-        "family.messages." + SHA256.hash(data: Data((uid + ":" + circleId).utf8)).map { String(format: "%02x", $0) }.joined()
+        "family.messages." + SHA256.hash(data: Data((uid + ":" + circleId + (recipient.isEmpty ? "" : ":private:" + recipient)).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Picker("Conversación", selection: $recipient) {
+                Text("Todo el círculo").tag("")
+                ForEach(members.filter { !$0.isYou && $0.memberId != nil }) { member in
+                    Text("Privado · " + member.displayName).tag(member.memberId!)
+                }
+            }.disabled(busy)
+            .onChange(of: recipient) { _ in
+                copy = FamilyMessageLocalCopy()
+                draft = ""
+                loadCopy()
+                Task { await sync() }
+            }
+            if !recipient.isEmpty {
+                HStack {
+                    Button("Bloquear mensajes") { Task { await setBlocked(true) } }.disabled(busy)
+                    Button("Permitir mensajes") { Task { await setBlocked(false) } }.disabled(busy)
+                }
+                Text("Los privados solo se consultan entre sus participantes. Bloquear no oculta los avisos de seguridad familiares.").font(.caption)
+            }
             Text("Texto ligero por Internet. Si falla la conexión, queda pendiente en este iPhone. No cambia tu estado de seguridad.")
                 .font(.caption).foregroundColor(.secondary)
             ForEach(copy.received) { item in
@@ -119,6 +140,7 @@ private struct FamilyMessagesNativeView: View {
         }
         copy.pending.append(PendingFamilyMessage(messageId: UUID().uuidString.lowercased(), circleId: circleId,
                                                 senderId: senderId, text: value, createdAt: ISO8601DateFormatter().string(from: Date())))
+        copy.pending[copy.pending.count - 1].recipientId = recipient.isEmpty ? nil : recipient
         guard saveCopy() else { return }
         draft = ""
         await sync()
@@ -145,11 +167,21 @@ private struct FamilyMessagesNativeView: View {
             }
         }
         do {
-            let result = try await SeismikAPIClient.shared.fetchFamilyMessages(senderId: senderId, circleId: circleId)
+            let result = try await SeismikAPIClient.shared.fetchFamilyMessages(senderId: senderId, circleId: circleId, recipientId: recipient.isEmpty ? nil : recipient)
             guard SeismikState.shared.account?.uid == uid else { return }
             copy.received = result
             saveCopy()
         } catch { notice = notice ?? "Mostrando la última copia guardada. No se pudo actualizar." }
+    }
+
+    private func setBlocked(_ blocked: Bool) async {
+        guard !recipient.isEmpty, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await SeismikAPIClient.shared.blockFamilyMessages(recipientId: recipient, blocked: blocked)
+            notice = blocked ? "Mensajes bloqueados para este integrante." : "Puedes intercambiar mensajes con este integrante."
+        } catch { notice = "No se pudo guardar el bloqueo. Reintenta con conexión." }
     }
 }
 
@@ -187,6 +219,7 @@ public struct SettingsView: View {
     @State private var showSignInProviders = false
     @State private var account: SeismikAccount? = SeismikAPIClient.shared.signedInAccount
     @State private var accountError: String?
+    @State private var showPrivacyParticipation = false
     /// Con qué app se abre el epicentro; el detalle del sismo lee la misma clave.
     @AppStorage("seismik.map_provider") private var mapProviderSetting = MapProviderChoice.apple.rawValue
 
@@ -517,7 +550,10 @@ public struct SettingsView: View {
                     header: Text("Privacidad y sensores"),
                     footer: Text("Los reportes necesitan una ubicación. La detección colaborativa usa el acelerómetro únicamente cuando está activada.")
                 ) {
-                    Toggle(isOn: $state.crowdsourcingEnabled) {
+                    Toggle(isOn: Binding(get: { state.crowdsourcingEnabled }, set: { enabled in
+                        if enabled { showPrivacyParticipation = true }
+                        else { state.crowdsourcingEnabled = false; state.syncCrowdsourcing() }
+                    })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Detección colaborativa")
                                 .font(.body)
@@ -527,8 +563,17 @@ public struct SettingsView: View {
                         }
                     }
                     .tint(SeismikColors.systemBlue)
-                    .onChange(of: state.crowdsourcingEnabled) { _ in
-                        state.syncCrowdsourcing()
+                    .disabled(!NativePrivacyAccess.permits("collaborative_detection"))
+                    .alert("Participación voluntaria", isPresented: $showPrivacyParticipation) {
+                        Button("Ahora no", role: .cancel) {}
+                        Button("Autorizar participación") {
+                            UserDefaults.standard.set(NativePrivacyAccess.version, forKey: NativePrivacyAccess.sensorVersionKey)
+                            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "seismik.privacy.sensor_decided_at")
+                            state.crowdsourcingEnabled = true
+                            state.syncCrowdsourcing()
+                        }
+                    } message: {
+                        Text(NativePrivacyAccess.disclosure + " En este iPhone, esta versión solo activa la detección mientras la app está en primer plano.")
                     }
 
                     Toggle(isOn: $state.preciseLocationByDefault) {
@@ -1178,7 +1223,7 @@ public struct FamilySafetyView: View {
 
             if let uid = appState.account?.uid, let member = circle.members.first(where: { $0.isYou }), let senderId = member.memberId {
                 Section("Mensajes de tu familia") {
-                    FamilyMessagesNativeView(uid: uid, circleId: circle.circleId, senderId: senderId)
+                    FamilyMessagesNativeView(uid: uid, circleId: circle.circleId, senderId: senderId, members: circle.members)
                         .id(uid + circle.circleId)
                 }
             }

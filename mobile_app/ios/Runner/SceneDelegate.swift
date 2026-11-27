@@ -18,10 +18,10 @@ class SceneDelegate: FlutterSceneDelegate {
     // App Check sin Firebase configurado y abortaría antes de las pruebas.
     appWindow.rootViewController = SeismikLaunchEnvironment.isHostingUnitTests
       ? UIViewController()
-      : UIHostingController(rootView: SeismikNativeAppRoot())
+      : UIHostingController(rootView: NativePrivacyEntry())
     self.window = appWindow
     appWindow.makeKeyAndVisible()
-    if !SeismikLaunchEnvironment.isHostingUnitTests,
+    if !SeismikLaunchEnvironment.isHostingUnitTests, NativePrivacyAccess.isAuthorized(),
        let notification = connectionOptions.notificationResponse?.notification {
       Task { @MainActor in
         SeismikState.shared.handleRemoteNotification(

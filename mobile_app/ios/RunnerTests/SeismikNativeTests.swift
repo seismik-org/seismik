@@ -71,6 +71,16 @@ final class FamilyNicknameAndReportChoiceTests: XCTestCase {
 /// pasa con un reporte cuando no hay conexión, cuándo un ping colaborativo se
 /// considera sismo y cuándo un rechazo del servidor merece reintentarse.
 final class AdaptiveTransferTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.set("adult", forKey: NativePrivacyAccess.modeKey)
+        UserDefaults.standard.set(NativePrivacyAccess.version, forKey: NativePrivacyAccess.versionKey)
+    }
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: NativePrivacyAccess.modeKey)
+        UserDefaults.standard.removeObject(forKey: NativePrivacyAccess.versionKey)
+        super.tearDown()
+    }
     func testEmergencyModeQueuesBeforeRegistrationOrHTTP() async throws {
         let defaults = UserDefaults.standard
         let oldMode = defaults.object(forKey: SeismikAPIClient.emergencyModeKey)
@@ -581,6 +591,29 @@ private final class FamilyStubProtocol: URLProtocol {
 }
 
 final class NativeFamilyContractTests: XCTestCase {
+    func testRegistrationDoesNotContactServerWithoutCurrentPrivacyDeclaration() async throws {
+        UserDefaults.standard.removeObject(forKey: NativePrivacyAccess.versionKey)
+        FamilyStubProtocol.handler = { _ in XCTFail("Registration must stay behind the privacy entry"); return (403, "{}") }
+        do { _ = try await api.registerDevice(); XCTFail("Expected privacy rejection") }
+        catch let error as SeismikAPIError {
+            guard case .rejected(let status, _) = error else { return XCTFail("Expected explicit rejection") }
+            XCTAssertEqual(status, 403)
+        }
+    }
+
+    func testSensorChoiceIsRecordedAgainstDeviceSessionAndNeverEnablesBackground() async throws {
+        FamilyStubProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/v1/devices/privacy")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Seismik-Device-Session"), "test-device-old")
+            let body = try FamilyStubProtocol.body(request)
+            XCTAssertEqual(body["version"] as? String, NativePrivacyAccess.version)
+            XCTAssertEqual(body["crowdsourcing"] as? Bool, true)
+            XCTAssertEqual(body["background"] as? Bool, false)
+            return (200, "{}")
+        }
+        try await api.syncPrivacyChoices(enabled: true)
+    }
+
     private var store: KeychainStore!
     private var api: SeismikAPIClient!
     private var session: URLSession!
@@ -608,6 +641,8 @@ final class NativeFamilyContractTests: XCTestCase {
     }
 
     override func setUpWithError() throws {
+        UserDefaults.standard.set("adult", forKey: NativePrivacyAccess.modeKey)
+        UserDefaults.standard.set(NativePrivacyAccess.version, forKey: NativePrivacyAccess.versionKey)
         // CI runs unsigned on the simulator: the real Keychain answers -34018
         // (missing entitlement). The fixtures live in memory instead.
         store = KeychainStore.inMemory()
@@ -620,6 +655,8 @@ final class NativeFamilyContractTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        UserDefaults.standard.removeObject(forKey: NativePrivacyAccess.modeKey)
+        UserDefaults.standard.removeObject(forKey: NativePrivacyAccess.versionKey)
         FamilyStubProtocol.handler = nil
         // If setUp failed these are nil; unwrapping them crashed the test host.
         session?.invalidateAndCancel()
@@ -796,6 +833,36 @@ final class NativeFamilyContractTests: XCTestCase {
 
 /// El ajuste de mapas sólo decide con qué app se abre el epicentro; el mapa de
 /// la app es siempre Apple Maps.
+final class NativePrivacyAccessTests: XCTestCase {
+    func testLegacyDefaultsDoNotAuthorizeAndParentalGrantExpires() {
+        let name = "seismik.privacy.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: "seismik.crowdsourcing_enabled")
+        XCTAssertFalse(NativePrivacyAccess.isAuthorized(defaults: defaults))
+        defaults.set("parental", forKey: NativePrivacyAccess.modeKey)
+        defaults.set(NativePrivacyAccess.version, forKey: NativePrivacyAccess.versionKey)
+        defaults.set(["basic_registration", "family"], forKey: NativePrivacyAccess.purposesKey)
+        defaults.set(Date().addingTimeInterval(600).timeIntervalSince1970, forKey: NativePrivacyAccess.deadlineKey)
+        XCTAssertTrue(NativePrivacyAccess.permits("family", defaults: defaults))
+        XCTAssertFalse(NativePrivacyAccess.permits("collaborative_detection", defaults: defaults))
+        XCTAssertFalse(NativePrivacyAccess.permits("precise_location", defaults: defaults))
+        XCTAssertEqual(NativePrivacyAccess.coordinate(4.6789123, defaults: defaults), 4.68, accuracy: 0.00001)
+        defaults.set(Date().addingTimeInterval(-1).timeIntervalSince1970, forKey: NativePrivacyAccess.deadlineKey)
+        XCTAssertFalse(NativePrivacyAccess.isAuthorized(defaults: defaults))
+        XCTAssertFalse(NativePrivacyAccess.permits("family", defaults: defaults))
+    }
+
+    func testPrivateRecipientSurvivesQueueAndLegacyGroupStaysGroup() throws {
+        var pending = PendingFamilyMessage(messageId: "fixture", circleId: "fixture-circle", senderId: "1111111111111111", text: "Mensaje privado", createdAt: "2026-11-27T00:00:00Z")
+        pending.recipientId = "2222222222222222"
+        let encoded = try JSONEncoder().encode(pending)
+        XCTAssertEqual(try JSONDecoder().decode(PendingFamilyMessage.self, from: encoded).recipientId, pending.recipientId)
+        pending.recipientId = nil
+        XCTAssertNil(try JSONDecoder().decode(PendingFamilyMessage.self, from: JSONEncoder().encode(pending)).recipientId)
+    }
+}
+
 final class MapProviderChoiceTests: XCTestCase {
     func testAutomaticFamilyLocationIsExplicitAndIdentified() throws {
         let data = Data("{\"circle_id\":\"circle\",\"circle_name\":\"Familia\",\"is_owner\":true,\"automatic_location_sharing\":true,\"members\":[]}".utf8)
