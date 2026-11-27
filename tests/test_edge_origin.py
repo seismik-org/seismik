@@ -121,7 +121,7 @@ def test_worker_strips_client_header_and_sends_secret_only_to_the_api(path: Path
     assert set_match, "el secreto sólo debe añadirse cuando el destino es la API"
     assert delete_at < set_match.start(), "hay que borrar la cabecera del cliente antes"
     assert source.count("ORIGIN_AUTH_HEADER, env.EDGE_ORIGIN_SECRET") == 1
-    assert "fetch(upstreamRequest)" in source
+    assert re.search(r"fetch\(upstreamRequest\)|\(env\?\.upstreamFetch\s*\?\?\s*fetch\)\(upstreamRequest\)", source)
 
 
 # --- Reenviador de Pub/Sub ----------------------------------------------------

@@ -170,6 +170,8 @@ class MagnitudeEstimateUpdate(StrictModel):
 
 
 class DeviceRegistration(StrictModel):
+    privacy_access_version: str | None = Field(default=None, max_length=40)
+    privacy_access_mode: Literal["adult", "parental"] | None = None
     device_id: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     platform: Platform
     apns_token: str | None = Field(default=None, min_length=32, max_length=512)
