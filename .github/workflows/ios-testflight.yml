@@ -1,6 +1,11 @@
 name: iOS TestFlight
 
 on:
+  push:
+    branches: [release/mobile-beta-75]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
     inputs:
       upload_to_testflight:
@@ -136,7 +141,7 @@ jobs:
           path: ${{ github.workspace }}/mobile_app/build/ios/ipa/*.ipa
           if-no-files-found: error
       - name: Upload to TestFlight
-        if: ${{ inputs.upload_to_testflight }}
+        if: ${{ inputs.upload_to_testflight || (github.event_name == 'push' && github.ref == 'refs/heads/release/mobile-beta-75') }}
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
