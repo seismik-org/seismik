@@ -156,7 +156,7 @@ def save_schedule(request: Request, event_id: str, body: SaveEvent,
         if thumbnail is not None or image_match:
             media = reference._client.collection("liveahora_media").document(event_id)
             previous = media.get(transaction=transaction).to_dict() or {"versions": {}}
-            if thumbnail is None and (image_match[1] != event_id
+            if thumbnail is None and image_match is not None and (image_match[1] != event_id
                                       or image_match[2] not in previous["versions"]):
                 raise HTTPException(422, "La miniatura no pertenece a este evento")
             if thumbnail is not None:
