@@ -187,7 +187,7 @@ struct NativePrivacyEntry: View {
                 SeismikNativeAppRoot()
                     .onAppear { UIApplication.shared.registerForRemoteNotifications() }
             } else {
-                NavigationStack {
+                NavigationView {
                     Form {
                         Section {
                             Text("Elige cómo quieres usar Seismik").font(.title2.bold())
@@ -211,7 +211,10 @@ struct NativePrivacyEntry: View {
                                 Button("Preparar autorización parental") { Task { await privacy.requestParent(ageBand: age) } }.disabled(privacy.busy)
                             }
                             if let link = privacy.guardianURL {
-                                ShareLink("Compartir enlace con mi representante", item: link)
+                                Button("Copiar enlace para mi representante") {
+                                    UIPasteboard.general.string = link.absoluteString
+                                    privacy.notice = "Enlace copiado. Compártelo únicamente con tu representante."
+                                }
                                 Button("Comprobar autorización") { Task { await privacy.checkParent() } }.disabled(privacy.busy)
                             }
                             Link("Política de privacidad", destination: URL(string: "https://seismik.org/terms-of-privacy/")!)
@@ -220,7 +223,7 @@ struct NativePrivacyEntry: View {
                         if let notice = privacy.notice { Section { Text(notice).foregroundStyle(.secondary) } }
                         if privacy.busy { ProgressView() }
                     }.navigationTitle("Seismik")
-                }
+                }.navigationViewStyle(.stack)
             }
         }
         .task {
