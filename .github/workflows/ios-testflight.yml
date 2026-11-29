@@ -64,7 +64,7 @@ jobs:
                          'key': open(f'{tmp}/AuthKey_{key_id}.p8').read(), 'in_house': False}, stream)
           PY
           gem install fastlane --no-document
-          fastlane sigh --api_key_path "$RUNNER_TEMP/asc-key.json" --app_identifier com.seismik.app             --provisioning_name "Seismik App Store Connect" --readonly true             --output_path "$RUNNER_TEMP" --filename seismik-current.mobileprovision
+          fastlane sigh --api_key_path "$RUNNER_TEMP/asc-key.json" --app_identifier com.seismik.app             --provisioning_name "Seismik App Store Connect" --readonly true --skip_certificate_verification true --output_path "$RUNNER_TEMP" --filename seismik-current.mobileprovision
           echo "SEISMIK_CURRENT_PROFILE=$RUNNER_TEMP/seismik-current.mobileprovision" >> "$GITHUB_ENV"
       - name: Import distribution certificate and provisioning profile
         id: signing
