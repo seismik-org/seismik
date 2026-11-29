@@ -3,6 +3,7 @@ import SwiftUI
 /// Raíz de la aplicación nativa en SwiftUI de Seismik para iPhone.
 public struct SeismikNativeAppRoot: View {
     @StateObject private var state = SeismikState.shared
+    @ObservedObject private var privacy = NativePrivacyModel.shared
     @State private var selectedTab = 0
     @State private var showEmergency = false
     @Environment(\.scenePhase) private var scenePhase
@@ -17,19 +18,42 @@ public struct SeismikNativeAppRoot: View {
                 }
                 .tag(0)
 
-            FeltReportView(preselectedEvent: state.events.first, showsCloseButton: false)
+            Group {
+                if privacy.allowed {
+                    FeltReportView(preselectedEvent: state.events.first, showsCloseButton: false)
+                } else {
+                    PersonalLockedView(title: "Sismo sentido", systemImage: "waveform.path.ecg",
+                                       message: "Para contar cómo sentiste un sismo, activa las funciones personales. Así Seismik puede enviar tu reporte con una ubicación aproximada.")
+                }
+            }
                 .tabItem {
                     Label("Sismo sentido", systemImage: "waveform.path.ecg")
                 }
                 .tag(1)
 
-            DamageReportView(preselectedEvent: state.events.first, showsCloseButton: false)
+            Group {
+                if privacy.allowed {
+                    DamageReportView(preselectedEvent: state.events.first, showsCloseButton: false)
+                } else {
+                    PersonalLockedView(title: "Daños", systemImage: "house.fill",
+                                       message: "Para reportar daños, activa las funciones personales. Tus reportes ayudan a dimensionar el impacto de un sismo.")
+                }
+            }
                 .tabItem {
                     Label("Daños", systemImage: "house.fill")
                 }
                 .tag(2)
 
-            FamilySafetyView(showsCloseButton: false)
+            Group {
+                if privacy.allowed && NativePrivacyAccess.permits("family") {
+                    FamilySafetyView(showsCloseButton: false)
+                } else {
+                    PersonalLockedView(title: "Familia", systemImage: "person.2.fill",
+                                       message: privacy.allowed
+                                           ? "Tu representante no autorizó Familia. Puede revisar los permisos en myaccount.seismik.org."
+                                           : "Avisa a tu familia que estás bien después de un sismo. Para usar Familia, activa las funciones personales.")
+                }
+            }
                 .tabItem {
                     Label("Familia", systemImage: "person.2.fill")
                 }
@@ -96,7 +120,7 @@ public struct SeismikNativeAppRoot: View {
         }
         // Lo primero que ve una persona nueva: los permisos que una alerta necesita para llegar, pedidos de entrada
         // y no escondidos en Configuración.
-        .task { await state.evaluatePermissionsOnboarding() }
+        .task { if privacy.allowed { await state.evaluatePermissionsOnboarding() } }
         .fullScreenCover(isPresented: $state.showPermissionsOnboarding) {
             PermissionsOnboardingView(state: state)
         }
@@ -106,8 +130,12 @@ public struct SeismikNativeAppRoot: View {
             if state.offlineEmergencyMode {
                 EmergencyBanner(hasSignal: state.hasSignal) { showEmergency = true }
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if !privacy.allowed {
+                PersonalAccessBanner()
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: privacy.allowed)
         .animation(.easeInOut(duration: 0.25), value: state.offlineEmergencyMode)
         .sheet(isPresented: $showEmergency) {
             OfflineEmergencyView(state: state, showsCloseButton: true)

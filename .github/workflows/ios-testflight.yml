@@ -40,6 +40,32 @@ jobs:
           flutter-version: "3.47.1"
           channel: stable
           cache: true
+      - name: Download the current provisioning profile from Apple
+        # Al añadir una capacidad (p. ej. Declared Age Range) Apple invalida el perfil
+        # anterior. Con la clave de App Store Connect se baja el perfil vigente y no hay
+        # que volver a pegarlo como secreto cada vez que cambia.
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_STORE_CONNECT_KEY_ID" || -z "$APP_STORE_CONNECT_ISSUER_ID" || -z "$APP_STORE_CONNECT_PRIVATE_KEY_BASE64" ]]; then
+            echo "Sin clave de App Store Connect: se usa el perfil del secreto IOS_PROVISIONING_PROFILE_BASE64."
+            exit 0
+          fi
+          echo "$APP_STORE_CONNECT_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey_$APP_STORE_CONNECT_KEY_ID.p8"
+          python3 - <<'PY'
+          import json, os
+          tmp = os.environ['RUNNER_TEMP']
+          key_id = os.environ['APP_STORE_CONNECT_KEY_ID']
+          with open(f'{tmp}/asc-key.json', 'w') as stream:
+              json.dump({'key_id': key_id, 'issuer_id': os.environ['APP_STORE_CONNECT_ISSUER_ID'],
+                         'key': open(f'{tmp}/AuthKey_{key_id}.p8').read(), 'in_house': False}, stream)
+          PY
+          gem install fastlane --no-document
+          fastlane sigh --api_key_path "$RUNNER_TEMP/asc-key.json" --app_identifier com.seismik.app             --provisioning_name "Seismik App Store Connect" --readonly true             --output_path "$RUNNER_TEMP" --filename seismik-current.mobileprovision
+          echo "SEISMIK_CURRENT_PROFILE=$RUNNER_TEMP/seismik-current.mobileprovision" >> "$GITHUB_ENV"
       - name: Import distribution certificate and provisioning profile
         id: signing
         env:
@@ -71,6 +97,9 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
           security import "$certificate_path" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
           security list-keychain -d user -s "$keychain_path"
+          if [[ -n "${SEISMIK_CURRENT_PROFILE:-}" && -s "$SEISMIK_CURRENT_PROFILE" ]]; then
+            profile_path="$SEISMIK_CURRENT_PROFILE"
+          fi
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           profile_uuid=$(security cms -D -i "$profile_path" | plutil -extract UUID raw -)
           security cms -D -i "$profile_path" > "$RUNNER_TEMP/profile.plist"
@@ -117,6 +146,8 @@ jobs:
           app=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
           codesign -d --entitlements :- "$app" > "$RUNNER_TEMP/entitlements.plist" 2> "$RUNNER_TEMP/codesign.log"
           plutil -p "$RUNNER_TEMP/entitlements.plist" | grep -q 'aps-environment'
+          # Indicio de edad de Apple (Declared Age Range) para pedir la verificación con Didit.
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.declared-age-range' "$RUNNER_TEMP/entitlements.plist" | grep -qx true
           if [[ "${{ steps.signing.outputs.critical_available }}" == "true" ]]; then
             /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.usernotifications.critical-alerts' "$RUNNER_TEMP/entitlements.plist" | grep -qx true
           fi

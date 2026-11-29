@@ -497,6 +497,21 @@ public final class SeismikAPIClient {
 
     // MARK: - Eventos Sísmicos
 
+    /// Últimos sismos confirmados sin registro ni ubicación (Always Free API). Es lo que
+    /// ve quien todavía no activó las funciones personales.
+    public func fetchPublicEvents() async throws -> [SeismicEvent] {
+        var components = URLComponents(url: baseURL.appendingPathComponent("v1/public/showcase-events"), resolvingAgainstBaseURL: true)
+        components?.queryItems = [URLQueryItem(name: "limit", value: "20")]
+        guard let url = components?.url else { throw SeismikAPIError.malformedResponse }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw SeismikAPIError.malformedResponse
+        }
+        return try parseAndCacheEvents(data)
+    }
+
     /// Obtiene el historial de sismos recientes con soporte para autorización de sesión, reintento y caché offline.
     public func fetchRecentEvents(
         sources: [String] = ["sgc_colombia", "usgs_global", "emsc_global"],
@@ -808,6 +823,20 @@ public final class SeismikAPIClient {
         request.httpMethod = "POST"
         let (data, response) = try await sendAccountRequest(request)
         try assertSuccess(response, data: data)
+    }
+
+    /// Envía la señal de edad de Apple (Declared Age Range). Solo es un indicio
+    /// para pedir la verificación con Didit; el servidor no guarda el rango.
+    public func sendAgeSignal(status: String, ageUpper: Int?) async throws -> (ageCheckRequired: Bool, minor: Bool) {
+        var request = try accountRequest(path: "v1/account/age-signal")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["source": "apple", "status": status, "age_upper": ageUpper.map { $0 as Any } ?? NSNull()]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await sendAccountRequest(request)
+        try assertSuccess(response, data: data)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return ((json["age_check_required"] as? Bool) ?? false, (json["minor"] as? Bool) ?? false)
     }
 
     public func unlinkDeviceFromAccount() async throws {

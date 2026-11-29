@@ -208,6 +208,7 @@ public struct SettingsView: View {
     @ObservedObject var state: SeismikState
     public let showsCloseButton: Bool
     @ObservedObject private var locationManager = LocationManager.shared
+    @ObservedObject private var privacy = NativePrivacyModel.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -262,7 +263,24 @@ public struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section(header: Text("Cuenta Seismik")) {
+                Section(footer: Text(privacy.allowed
+                                     ? "Puedes revisar o eliminar tus datos en myaccount.seismik.org."
+                                     : "Sin activarlas solo ves los sismos públicos: no hay alertas en este iPhone, reportes ni Familia.")) {
+                    Button {
+                        privacy.showAccess = true
+                    } label: {
+                        HStack {
+                            Label("Funciones personales", systemImage: privacy.allowed ? "checkmark.shield" : "lock.open")
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text(privacy.allowed ? "Activadas" : "Apagadas").foregroundColor(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Section(header: Text("Cuenta Seismik"),
+                        footer: Text("La cuenta identifica a tu familia. El envío automático de ubicación sólo funciona si lo autorizas en Familia.")) {
                     if let account {
                         HStack(spacing: 12) {
                             Image(systemName: "person.crop.circle.fill")
@@ -286,18 +304,21 @@ public struct SettingsView: View {
                             Label("Iniciar sesión", systemImage: "person.badge.key")
                         }
                     }
-                    Text("La cuenta identifica a tu familia. El envío automático de ubicación sólo funciona si lo autorizas en Familia.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
 
                 // Alertas críticas (Pantalla completa, simulacro, magnitudes y radio)
-                Section(header: Text("Alertas críticas")) {
-                    Text(state.connectionLabel)
-                    Text(state.isRegistered ? "Dispositivo registrado" : "Registro para alertas pendiente")
-                    Text("El registro no sustituye los permisos del sistema. La prueba local no comprueba la entrega remota.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Section(header: Text("Alertas críticas"),
+                        footer: Text("El perímetro estima la sacudida donde estás según la magnitud, profundidad y distancia. Con sacudida fuerte (VI o más) la alarma suena siempre, sin importar tu configuración. La alerta temprana avisa desde IV y el reporte oficial desde III. Un reporte oficial de más de 30 minutos llega como aviso. El registro no sustituye los permisos del sistema y la prueba local no comprueba la entrega remota.")) {
+                    HStack {
+                        Text("Registro de alertas")
+                        Spacer()
+                        Text(state.isRegistered ? "Activo" : "Pendiente").foregroundColor(.secondary)
+                    }
+                    HStack {
+                        Text("Conexión")
+                        Spacer()
+                        Text(state.connectionLabel).foregroundColor(.secondary).multilineTextAlignment(.trailing)
+                    }
                     Button("Reintentar registro de alertas") {
                         Task { await state.updateRegistration() }
                     }
@@ -381,9 +402,6 @@ public struct SettingsView: View {
                         Text(String(format: "Reportes desde M %.1f", state.minimumNotificationMagnitude))
                     }
                     .onChange(of: state.minimumNotificationMagnitude) { _ in saveAlertPreferences() }
-                    Text("El perímetro estima la sacudida donde estás según la magnitud, profundidad y distancia. Con sacudida fuerte (VI o más) la alarma suena siempre, sin importar tu configuración. La alerta temprana avisa desde IV y el reporte oficial desde III. Un reporte oficial de más de 30 minutos llega como aviso.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
 
                     // Chips interactivos de radio de cercanía (idénticos a Android)
                     ProximityRadiusChipsView(selectedRadius: $state.alertRadiusKm) {
@@ -392,13 +410,11 @@ public struct SettingsView: View {
                 }
 
                 // Mapas y sincronización
-                Section(header: Text("Mapas y sincronización")) {
+                Section(header: Text("Mapas y sincronización"),
+                        footer: Text("«Abrir epicentros con» se usa al tocar «Abrir epicentro» en un sismo. El mapa de la app es siempre Apple Maps. Si la app elegida no está instalada, se abre la versión web.")) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Abrir epicentros con")
                             .font(.body)
-                        Text("Se usa al tocar «Abrir epicentro» en un sismo. El mapa de la app es siempre Apple Maps. Si la app elegida no está instalada, se abre la versión web.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
 
                         HStack {
                             Text("Abrir en:")
@@ -1035,7 +1051,7 @@ public struct FamilySafetyView: View {
                     }
                 }
             }
-            .task(id: appState.account?.uid) { await reload() }
+            .task(id: appState.account?.uid) { await reload(); await appState.checkAgeSignal() }
             .sheet(item: $editingMember) { member in
                 CompatibleNavigationStack {
                     Form {
@@ -1134,6 +1150,10 @@ public struct FamilySafetyView: View {
                 Text("Crea el círculo de tu familia o únete con el código que te envió quien lo creó. Cada código sirve una sola vez y vence en 24 horas.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                if let notice = appState.ageNotice {
+                    Text(notice)
+                        .font(.footnote)
+                }
             }
             Section("Crear círculo") {
                 TextField("Cómo te verá tu familia", text: $displayName)

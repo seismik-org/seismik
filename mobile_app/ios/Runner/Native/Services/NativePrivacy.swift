@@ -55,11 +55,16 @@ enum NativePrivacyAccess {
 
 @MainActor
 final class NativePrivacyModel: ObservableObject {
+    static let shared = NativePrivacyModel()
     @Published var allowed = false
+    /// Abre la hoja «Funciones personales» desde cualquier pestaña.
+    @Published var showAccess = false
+    /// Último estado conocido de la solicitud al representante.
+    @Published var parentState: String?
+    var waitingForGuardian: Bool { !allowed && guardianURL != nil }
     @Published var busy = false
     @Published var notice: String?
     @Published var guardianURL: URL?
-    @Published var publicEvents: [String] = []
     private var credential: String?
     private var checked = false
     private let base = URL(string: "https://api.seismik.org")!
@@ -113,8 +118,9 @@ final class NativePrivacyModel: ObservableObject {
             try KeychainStore.shared.set(link, for: NativePrivacyAccess.inviteKey)
             credential = secret
             guardianURL = url
-            notice = "Tu representante debe abrir el enlace en su propia cuenta. Las funciones personales esperan la comprobación de Seismik."
-        } catch { notice = "No se pudo preparar la solicitud. Puedes seguir consultando información pública." }
+            parentState = "awaiting_guardian"
+            notice = nil
+        } catch { notice = "No se pudo preparar la solicitud. Inténtalo de nuevo en unos minutos." }
     }
 
     func checkParent() async {
@@ -130,10 +136,11 @@ final class NativePrivacyModel: ObservableObject {
             if status == 403 || status == 404 { restrict(); notice = "La autorización ya no está disponible. Solicita otra a tu representante."; return }
             guard status == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let state = result["state"] as? String else { throw URLError(.badServerResponse) }
+            parentState = state
             guard state == "approved", let purposes = result["purposes"] as? [String],
                   purposes.contains("basic_registration"), let seconds = result["expires_in_seconds"] as? Double, seconds > 0 else {
                 restrict()
-                notice = "Autorización pendiente, retirada o no aprobada. Puedes consultar información pública."
+                notice = nil
                 return
             }
             let defaults = UserDefaults.standard
@@ -159,83 +166,230 @@ final class NativePrivacyModel: ObservableObject {
         LocationManager.shared.stopUpdating()
         UIApplication.shared.unregisterForRemoteNotifications()
     }
+}
 
-    func catalogue() async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent("v1/public/showcase-events"))
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.badServerResponse) }
-            publicEvents = (result["events"] as? [[String: Any]] ?? []).prefix(20).map {
-                "\($0["place"] ?? $0["title"] ?? "Reporte sísmico") · M \($0["magnitude"] ?? "—")"
-            }
-        } catch { notice = "El catálogo público no está disponible ahora. Consulta las fuentes oficiales." }
+func parentStateLabel(_ state: String?) -> String {
+    switch state {
+    case "awaiting_guardian": return "Esperando a tu representante"
+    case "pending_review": return "Tu representante debe verificar su identidad"
+    case "approved": return "Autorizada"
+    case "revoked": return "Retirada"
+    case "rejected": return "No aprobada"
+    default: return "Sin confirmar"
     }
 }
 
+/// Raíz de la app. Ya no hay una pantalla previa: la app se ve completa con los sismos
+/// públicos y lo personal (alertas en este iPhone, reportes, Familia, sensores y
+/// ubicación) queda apagado hasta que la persona lo activa.
 struct NativePrivacyEntry: View {
-    @StateObject private var privacy = NativePrivacyModel()
-    @State private var age = ""
-    @State private var informed = false
+    @ObservedObject private var privacy = NativePrivacyModel.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Group {
-            if privacy.allowed {
-                SeismikNativeAppRoot()
-                    .onAppear { UIApplication.shared.registerForRemoteNotifications() }
-            } else {
-                NavigationView {
-                    Form {
-                        Section {
-                            Text("Elige cómo quieres usar Seismik").font(.title2.bold())
-                            Text("Puedes consultar información pública sin cuenta, ubicación, notificaciones ni sensores. Las funciones personales requieren una decisión informada.")
-                            Button("Consultar sismos públicos") { Task { await privacy.catalogue() } }.disabled(privacy.busy)
-                            ForEach(Array(privacy.publicEvents.enumerated()), id: \.offset) { _, text in Text(text) }
-                            Link("Fuentes oficiales y portal", destination: URL(string: "https://seismik.org/")!)
+        SeismikNativeAppRoot()
+            .sheet(isPresented: $privacy.showAccess) { PersonalAccessView() }
+            .task {
+                await privacy.restore()
+                if privacy.allowed { UIApplication.shared.registerForRemoteNotifications() }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
+                    if phase == .active && UserDefaults.standard.string(forKey: NativePrivacyAccess.modeKey) == "parental" { await privacy.checkParent() }
+                }
+            }
+            .onChange(of: privacy.allowed) { allowed in
+                guard allowed else { return }
+                // Recién activado: ahora sí se registran las alertas y se piden los permisos.
+                try? SeismikFirebaseRuntime.prepare()
+                UIApplication.shared.registerForRemoteNotifications()
+                Task {
+                    await SeismikState.shared.updateRegistration()
+                    await SeismikState.shared.evaluatePermissionsOnboarding()
+                    await SeismikState.shared.refreshData()
+                }
+            }
+            .onChange(of: phase) { next in
+                if next == .active { Task { await privacy.restore() } }
+                if next == .background { MotionDetector.shared.stop() }
+            }
+    }
+}
+
+/// Franja superior mientras lo personal está apagado. Toda ella abre la hoja de activación.
+struct PersonalAccessBanner: View {
+    @ObservedObject private var privacy = NativePrivacyModel.shared
+
+    var body: some View {
+        Button { privacy.showAccess = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: privacy.waitingForGuardian ? "hourglass" : "bell.badge")
+                    .font(.system(size: 20, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(privacy.waitingForGuardian ? "Esperando la autorización" : "Activa alertas y funciones personales")
+                        .font(.subheadline.weight(.semibold))
+                    Text(privacy.waitingForGuardian ? "Toca para ver el estado de la solicitud" : "Alertas en este iPhone, reportes y Familia")
+                        .font(.caption)
+                        .opacity(0.9)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Abre la activación de las funciones personales")
+    }
+}
+
+/// Lo que ve una pestaña personal mientras no está activada: explicación y un único botón.
+struct PersonalLockedView: View {
+    let title: String
+    let systemImage: String
+    let message: String
+    @ObservedObject private var privacy = NativePrivacyModel.shared
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 16) {
+                Spacer()
+                Image(systemName: systemImage)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundColor(.secondary)
+                Text(title).font(.title2.bold())
+                Text(message)
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button {
+                    privacy.showAccess = true
+                } label: {
+                    Text(privacy.waitingForGuardian ? "Ver la autorización" : "Activar funciones personales")
+                        .font(.headline)
+                        .frame(maxWidth: 320)
+                        .padding(.vertical, 14)
+                        .background(Color.accentColor)
+                        .foregroundColor(.white)
+                        .cornerRadius(14)
+                }
+                .padding(.top, 8)
+                Spacer()
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            .navigationTitle(title)
+        }
+        .navigationViewStyle(.stack)
+    }
+}
+
+/// Hoja «Funciones personales»: elección de edad y consentimiento con controles reales;
+/// las explicaciones van como notas al pie de cada sección, no como filas.
+struct PersonalAccessView: View {
+    @ObservedObject private var privacy = NativePrivacyModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var age = ""
+    @State private var informed = false
+
+    private let ages: [(String, String)] = [
+        ("adult", "Tengo 18 años o más"),
+        ("13_17", "Tengo de 13 a 17 años"),
+        ("under_13", "Tengo menos de 13 años"),
+    ]
+
+    var body: some View {
+        NavigationView {
+            Form {
+                if privacy.allowed {
+                    Section(footer: Text("Puedes revisar o eliminar tus datos en myaccount.seismik.org.")) {
+                        Label(UserDefaults.standard.string(forKey: NativePrivacyAccess.modeKey) == "adult" ? "Activadas" : "Autorizadas por tu representante",
+                              systemImage: "checkmark.seal.fill")
+                            .foregroundColor(.green)
+                    }
+                } else if let link = privacy.guardianURL {
+                    Section(header: Text("Solicitud a tu representante"),
+                            footer: Text(privacy.notice ?? "El enlace sirve una sola vez y vence en 7 días. Compártelo solo con tu madre, padre o representante legal.")) {
+                        HStack {
+                            Text("Estado")
+                            Spacer()
+                            Text(parentStateLabel(privacy.parentState)).foregroundColor(.secondary)
                         }
-                        Section("Funciones personales") {
-                            Picker("Franja de edad", selection: $age) {
-                                Text("Selecciona").tag("")
-                                Text("Tengo 18 años o más").tag("adult")
-                                Text("Tengo de 13 a 17 años").tag("13_17")
-                                Text("Tengo menos de 13 años").tag("under_13")
+                        Button {
+                            UIPasteboard.general.string = link.absoluteString
+                            privacy.notice = "Enlace copiado. Compártelo únicamente con tu representante."
+                        } label: { Label("Copiar enlace para mi representante", systemImage: "doc.on.doc") }
+                        Button {
+                            Task { await privacy.checkParent() }
+                        } label: {
+                            HStack {
+                                Label("Comprobar autorización", systemImage: "arrow.clockwise")
+                                if privacy.busy { Spacer(); ProgressView() }
                             }
-                            if age == "adult" {
-                                Toggle("Declaro ser mayor de edad y haber leído cómo se usan mis datos para registro, alertas y las funciones que elija. Los sensores opcionales seguirán apagados.", isOn: $informed)
-                                Button("Continuar con funciones personales") { privacy.chooseAdult() }.disabled(!informed)
-                            } else if !age.isEmpty {
-                                Text("Tu representante debe autorizar las funciones por separado. Seismik comprobará identidad y representación antes de habilitarlas; un correo o una casilla no bastan.")
-                                Button("Preparar autorización parental") { Task { await privacy.requestParent(ageBand: age) } }.disabled(privacy.busy)
-                            }
-                            if let link = privacy.guardianURL {
-                                Button("Copiar enlace para mi representante") {
-                                    UIPasteboard.general.string = link.absoluteString
-                                    privacy.notice = "Enlace copiado. Compártelo únicamente con tu representante."
+                        }
+                        .disabled(privacy.busy)
+                    }
+                } else {
+                    Section(header: Text("Tu edad"),
+                            footer: Text("Puedes ver los últimos sismos sin activar nada. Para recibir alertas en este iPhone, enviar reportes o usar Familia, Seismik usa identificadores del teléfono, tu ubicación si la permites y proveedores para enviarte los avisos. Los sensores siguen apagados hasta que los actives.")) {
+                        ForEach(ages, id: \.0) { option in
+                            Button {
+                                age = option.0
+                                informed = false
+                            } label: {
+                                HStack {
+                                    Text(option.1).foregroundColor(.primary)
+                                    Spacer()
+                                    if age == option.0 { Image(systemName: "checkmark").foregroundColor(.accentColor) }
                                 }
-                                Button("Comprobar autorización") { Task { await privacy.checkParent() } }.disabled(privacy.busy)
                             }
-                            Link("Política de privacidad", destination: URL(string: "https://seismik.org/terms-of-privacy/")!)
-                            Link("Consultas y solicitudes PQRS", destination: URL(string: "https://pqrs.seismik.org/")!)
                         }
-                        if let notice = privacy.notice { Section { Text(notice).foregroundStyle(.secondary) } }
-                        if privacy.busy { ProgressView() }
-                    }.navigationTitle("Seismik")
-                }.navigationViewStyle(.stack)
+                    }
+                    if age == "adult" {
+                        Section(footer: Text("Esta declaración no es una verificación de identidad. Si la información de edad de tu iPhone indica otra cosa, te pediremos confirmarla.")) {
+                            Toggle("Tengo 18 años o más y autorizo los usos personales descritos", isOn: $informed)
+                        }
+                        Section {
+                            Button {
+                                privacy.chooseAdult()
+                                dismiss()
+                            } label: {
+                                Text("Activar funciones personales").frame(maxWidth: .infinity).font(.headline)
+                            }
+                            .disabled(!informed)
+                        }
+                    } else if !age.isEmpty {
+                        Section(footer: Text(privacy.notice ?? "Tu madre, padre o representante legal debe autorizar las funciones y verificar su identidad. Mientras tanto puedes ver los sismos públicos.")) {
+                            Button {
+                                Task { await privacy.requestParent(ageBand: age) }
+                            } label: {
+                                HStack {
+                                    Text("Pedir autorización a mi representante").font(.headline)
+                                    if privacy.busy { Spacer(); ProgressView() }
+                                }
+                            }
+                            .disabled(privacy.busy)
+                        }
+                    }
+                }
+                Section {
+                    Link(destination: URL(string: "https://seismik.org/terms-of-privacy/")!) {
+                        Label("Privacidad y tus derechos", systemImage: "lock.shield")
+                    }
+                    Link(destination: URL(string: "https://pqrs.seismik.org/")!) {
+                        Label("Consultas y solicitudes (PQRS)", systemImage: "envelope")
+                    }
+                }
+            }
+            .navigationTitle("Funciones personales")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
             }
         }
-        .task {
-            await privacy.restore()
-            while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
-                if phase == .active && UserDefaults.standard.string(forKey: NativePrivacyAccess.modeKey) == "parental" { await privacy.checkParent() }
-            }
-        }
-        .onChange(of: phase) { next in
-            if next == .active { Task { await privacy.restore() } }
-            if next == .background { MotionDetector.shared.stop() }
-        }
+        .navigationViewStyle(.stack)
     }
 }

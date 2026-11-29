@@ -1,5 +1,9 @@
 import Combine
 import CoreLocation
+import CryptoKit
+#if canImport(DeclaredAgeRange)
+import DeclaredAgeRange
+#endif
 import Foundation
 import Network
 import SwiftUI
@@ -122,6 +126,8 @@ public final class SeismikState: ObservableObject {
     @Published public var registrationIssue: String?
     /// Cuenta con sesión iniciada; Búsqueda de familiares la exige.
     @Published public var account: SeismikAccount?
+    /// Aviso de edad para Familia: correo enviado o autorización del representante pendiente.
+    @Published public var ageNotice: String?
     /// Sismo tras el cual la persona pidió avisar a su familia desde la alerta.
     @Published public var pendingFamilyCheckIn: SeismicEvent?
     /// Pestaña que la raíz debe mostrar, p. ej. Familia al tocar un aviso.
@@ -326,6 +332,8 @@ public final class SeismikState: ObservableObject {
     /// la persona no haya decidido (ni concedido ni negado) las notificaciones o la ubicación. Si ya negó alguno,
     /// no se le insiste: se le dice dónde cambiarlo desde Configuración.
     public func evaluatePermissionsOnboarding() async {
+        // Sin funciones personales no se piden notificaciones ni ubicación.
+        guard NativePrivacyAccess.isAuthorized() else { showPermissionsOnboarding = false; return }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         let notificationsUndecided = settings.authorizationStatus == .notDetermined
         let locationUndecided = LocationManager.shared.authorizationStatus == .notDetermined
@@ -372,6 +380,23 @@ public final class SeismikState: ObservableObject {
                 refreshRequestedAgain = false
                 Task { await refreshData() }
             }
+        }
+
+        // Sin funciones personales: los últimos sismos públicos, sin registrar el
+        // teléfono ni usar su ubicación.
+        guard NativePrivacyAccess.isAuthorized() else {
+            do {
+                let publicEvents = try await apiClient.fetchPublicEvents()
+                self.events = publicEvents.sorted {
+                    ($0.detectedAt ?? Date.distantPast) > ($1.detectedAt ?? Date.distantPast)
+                }
+                self.isOnline = true
+                self.lastUpdated = Date()
+            } catch {
+                if self.events.isEmpty { self.events = apiClient.cachedEvents() }
+                self.isOnline = false
+            }
+            return
         }
 
         do {
@@ -438,6 +463,50 @@ public final class SeismikState: ObservableObject {
         // Registration must finish before the account points at this phone.
         await updateRegistration()
         familyUpdates += 1
+        await checkAgeSignal()
+    }
+
+    /// Edad que la persona decide compartir con Apple (iOS 26+), como máximo cada
+    /// 30 días. Si el rango indica menos de 18 años, el servidor pide verificar la
+    /// edad con Didit por correo. Usa la capacidad «Declared Age Range».
+    public func checkAgeSignal() async {
+        guard let uid = account?.uid, NativePrivacyAccess.isAuthorized() else { return }
+        let digest = SHA256.hash(data: Data(uid.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16)
+        let key = "age_signal.checked.\(digest)"
+        if let last = UserDefaults.standard.object(forKey: key) as? Date, Date().timeIntervalSince(last) < 30 * 86_400 { return }
+        #if canImport(DeclaredAgeRange)
+        if #available(iOS 26.0, *) {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard var controller = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return }
+            while let presented = controller.presentedViewController { controller = presented }
+            var status = "unavailable"
+            var upper: Int?
+            do {
+                switch try await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: controller) {
+                case .sharing(let range):
+                    status = "shared"
+                    upper = range.upperBound
+                case .declinedSharing:
+                    status = "not_shared"
+                @unknown default:
+                    status = "unavailable"
+                }
+            } catch {
+                status = "unavailable"  // Cuenta no apta, sin red o sin la capacidad.
+            }
+            do {
+                let result = try await apiClient.sendAgeSignal(status: status, ageUpper: upper)
+                UserDefaults.standard.set(Date(), forKey: key)
+                if result.minor {
+                    ageNotice = "Para usar Familia necesitas la autorización de tu representante. Pídela desde myaccount.seismik.org."
+                } else if result.ageCheckRequired {
+                    ageNotice = "Confirma tu edad para seguir usando Familia. Te enviamos un correo con el enlace."
+                }
+            } catch {
+                // Sin red: se reintenta la próxima vez.
+            }
+        }
+        #endif
     }
 
     public func signOutAccount() async {
