@@ -27,4 +27,18 @@ void main() {
       expect(source, findsOneWidget);
     }
   });
+
+  testWidgets('muestra el comunicado oficial junto al SGC', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: GovernmentSourcesScreen()));
+    expect(
+      find.text('Comunicado oficial de Seismik sobre el SGC'),
+      findsOneWidget,
+    );
+  });
 }

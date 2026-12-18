@@ -16,6 +16,7 @@ class MobileSettings extends ChangeNotifier {
   static const String _minimumMagnitudeKey = 'settings.minimum_magnitude';
   static const String _historyDaysKey = 'settings.history_days';
   static const String _historySourcesKey = 'settings.history_sources';
+  static const String _retiredSgcSource = 'sgc_colombia';
   static const String _preliminaryHistoryMigratedKey =
       'settings.preliminary_history_migrated';
   static const String _emscHistoryMigratedKey =
@@ -51,7 +52,6 @@ class MobileSettings extends ChangeNotifier {
   double minimumHistoryMagnitude = 2.5;
   int historyDays = 7;
   Set<String> historySources = <String>{
-    'sgc_colombia',
     'usgs_global',
     'emsc_global',
     'seismik_seedlink_preliminary',
@@ -96,8 +96,12 @@ class MobileSettings extends ChangeNotifier {
         preferences.getDouble(_minimumMagnitudeKey) ?? 2.5;
     historyDays = preferences.getInt(_historyDaysKey) ?? 7;
     final List<String>? sources = preferences.getStringList(_historySourcesKey);
-    if (sources != null && sources.isNotEmpty) {
-      historySources = sources.toSet();
+    // El SGC dejó de ser proveedor de la app; se retira de selecciones guardadas.
+    final Set<String> stored = (sources ?? const <String>[])
+        .where((String id) => id != _retiredSgcSource)
+        .toSet();
+    if (stored.isNotEmpty) {
+      historySources = stored;
       // Se incorpora una sola vez a instalaciones existentes. Luego la
       // persona conserva el control: al desactivarla no reaparece al reiniciar.
       if (!(preferences.getBool(_preliminaryHistoryMigratedKey) ?? false)) {

@@ -827,7 +827,6 @@ class ApiClient {
 
   Future<List<SeismicEvent>> fetchRecentEvents({
     Set<String> sourceIds = const <String>{
-      'sgc_colombia',
       'usgs_global',
       'emsc_global',
     },

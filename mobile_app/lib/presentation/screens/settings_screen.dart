@@ -22,7 +22,6 @@ class SettingsScreen extends StatelessWidget {
 
   static const Map<String, String> _historySources = <String, String>{
     'seismik_seedlink_preliminary': 'Seismik / SeedLink · Preliminar',
-    'sgc_colombia': 'SGC · Colombia',
     'usgs_global': 'USGS · Global',
     'emsc_global': 'EMSC · Europa y Mediterráneo',
     'igp_peru': 'IGP · Perú',

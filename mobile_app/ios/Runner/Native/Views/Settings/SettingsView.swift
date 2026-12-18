@@ -489,14 +489,6 @@ public struct SettingsView: View {
                         .padding(.top, 4)
 
                     HistorySourceRow(
-                        title: "SGC · Colombia",
-                        subtitle: "Servicio Geológico Colombiano",
-                        isActive: state.isSourceActive("sgc_colombia")
-                    ) {
-                        state.toggleSource("sgc_colombia")
-                    }
-
-                    HistorySourceRow(
                         title: "USGS · Global",
                         subtitle: "Cobertura mundial de respaldo",
                         isActive: state.isSourceActive("usgs_global")
@@ -861,6 +853,7 @@ public struct SettingsView: View {
 
     private static let legalSources: [(name: String, url: String)] = [
         ("Servicio Geológico Colombiano (SGC)", "https://sismo.sgc.gov.co/"),
+        ("Comunicado oficial de Seismik sobre el SGC", "https://seismik.org/comunicado-sgc/"),
         ("USGS", "https://www.usgs.gov/programs/earthquake-hazards"),
         ("Instituto Geofísico del Perú", "https://censis.igp.gob.pe/"),
         ("INGV · Italia", "https://terremoti.ingv.it/"),

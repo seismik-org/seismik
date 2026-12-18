@@ -147,7 +147,7 @@ public final class SeismikState: ObservableObject {
     @AppStorage("seismik.app_map_type") public var appMapType: String = "standard"
     @AppStorage("seismik.crowdsourcing_enabled") public var crowdsourcingEnabled: Bool = false
     @AppStorage("seismik.precise_location") public var preciseLocationByDefault: Bool = false
-    @AppStorage("seismik.history_sources") public var historySourcesRaw: String = "sgc_colombia,usgs_global,emsc_global,seismik_seedlink_preliminary"
+    @AppStorage("seismik.history_sources") public var historySourcesRaw: String = "usgs_global,emsc_global,seismik_seedlink_preliminary"
     @AppStorage("seismik.emsc_history_migrated") private var emscHistoryMigrated: Bool = false
     /// La bienvenida con los permisos esenciales ya se mostró al menos una vez.
     @AppStorage("seismik.permissions_onboarded_v1") public var permissionsOnboarded: Bool = false
@@ -176,6 +176,13 @@ public final class SeismikState: ObservableObject {
         self.account = apiClient.accountSessionToken == nil ? nil : apiClient.signedInAccount
         // "system" y "osm" quedaron de versiones anteriores.
         mapProvider = MapProviderChoice.stored(mapProvider).rawValue
+        // El SGC dejó de ser proveedor de la app; se retira de selecciones guardadas.
+        let withoutSGC = historySourcesRaw.split(separator: ",").map(String.init).filter { $0 != "sgc_colombia" }
+        if withoutSGC.count != historySourcesRaw.split(separator: ",").count {
+            historySourcesRaw = withoutSGC.isEmpty
+                ? "usgs_global,emsc_global,seismik_seedlink_preliminary"
+                : withoutSGC.joined(separator: ",")
+        }
         // Instalaciones existentes ya tenían una selección persistida. EMSC se
         // incorpora una sola vez; si la persona lo desactiva después, no vuelve.
         if !emscHistoryMigrated {
@@ -684,7 +691,8 @@ public final class SeismikState: ObservableObject {
         } else {
             items.removeAll { $0 == "seismik_seedlink_preliminary" }
         }
-        if items.isEmpty { return ["sgc_colombia", "usgs_global", "emsc_global"] }
+        items.removeAll { $0 == "sgc_colombia" }
+        if items.isEmpty { return ["usgs_global", "emsc_global"] }
         return Array(Set(items)).sorted()
     }
 

@@ -18,6 +18,8 @@ class GovernmentSourcesScreen extends StatelessWidget {
       name: 'Servicio Geológico Colombiano (SGC)',
       detail: 'Información sismológica oficial de Colombia',
       url: 'https://sismo.sgc.gov.co/',
+      noticeLabel: 'Comunicado oficial de Seismik sobre el SGC',
+      noticeUrl: 'https://seismik.org/comunicado-sgc/',
     ),
     _Source(
       name: 'USGS Earthquake Hazards Program',
@@ -107,12 +109,26 @@ class GovernmentSourcesScreen extends StatelessWidget {
           const SizedBox(height: 10),
           for (final _Source source in _sources)
             Card(
-              child: ListTile(
-                leading: const Icon(Icons.open_in_new_rounded),
-                title: Text(source.name),
-                subtitle: Text('${source.detail}\n${source.url}'),
-                isThreeLine: true,
-                onTap: () => _openSource(context, source),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.open_in_new_rounded),
+                    title: Text(source.name),
+                    subtitle: Text('${source.detail}\n${source.url}'),
+                    isThreeLine: true,
+                    onTap: () => _openLink(context, source.url),
+                  ),
+                  if (source.noticeUrl != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.campaign_outlined),
+                        label: Text(source.noticeLabel ?? 'Comunicado oficial'),
+                        onPressed: () => _openLink(context, source.noticeUrl!),
+                      ),
+                    ),
+                ],
               ),
             ),
           const SizedBox(height: 12),
@@ -126,8 +142,8 @@ class GovernmentSourcesScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _openSource(BuildContext context, _Source source) async {
-    final bool opened = await openWebLink(Uri.parse(source.url));
+  Future<void> _openLink(BuildContext context, String url) async {
+    final bool opened = await openWebLink(Uri.parse(url));
     if (!opened && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No fue posible abrir la fuente.')),
@@ -137,9 +153,17 @@ class GovernmentSourcesScreen extends StatelessWidget {
 }
 
 class _Source {
-  const _Source({required this.name, required this.detail, required this.url});
+  const _Source({
+    required this.name,
+    required this.detail,
+    required this.url,
+    this.noticeLabel,
+    this.noticeUrl,
+  });
 
   final String name;
   final String detail;
   final String url;
+  final String? noticeLabel;
+  final String? noticeUrl;
 }

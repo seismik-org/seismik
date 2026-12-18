@@ -35,7 +35,7 @@ void main() {
     'new history sources are added to existing installations once',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'settings.history_sources': <String>['sgc_colombia'],
+        'settings.history_sources': <String>['igp_peru'],
       });
       final MobileSettings settings = MobileSettings();
       await settings.load();
@@ -43,7 +43,7 @@ void main() {
       expect(settings.historySources, contains('seismik_seedlink_preliminary'));
       expect(settings.historySources, contains('emsc_global'));
 
-      await settings.setHistorySource('sgc_colombia', false);
+      await settings.setHistorySource('igp_peru', false);
       await settings.setHistorySource('emsc_global', false);
 
       expect(settings.historySources, <String>{'seismik_seedlink_preliminary'});
@@ -53,6 +53,30 @@ void main() {
       expect(restored.historySources, <String>{'seismik_seedlink_preliminary'});
     },
   );
+
+  test('el SGC ya no es proveedor: no está por defecto y se retira de lo guardado',
+      () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final MobileSettings fresh = MobileSettings();
+    await fresh.load();
+    expect(fresh.historySources, isNot(contains('sgc_colombia')));
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'settings.history_sources': <String>['sgc_colombia', 'usgs_global'],
+    });
+    final MobileSettings migrated = MobileSettings();
+    await migrated.load();
+    expect(migrated.historySources, isNot(contains('sgc_colombia')));
+    expect(migrated.historySources, contains('usgs_global'));
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'settings.history_sources': <String>['sgc_colombia'],
+    });
+    final MobileSettings onlySgc = MobileSettings();
+    await onlySgc.load();
+    expect(onlySgc.historySources, isNot(contains('sgc_colombia')));
+    expect(onlySgc.historySources, isNotEmpty);
+  });
 
   test('el umbral de alerta y el proveedor de mapas persisten', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
