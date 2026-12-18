@@ -14,6 +14,8 @@ enum NativePrivacyAccess {
     static let credentialKey = "seismik.privacy.parental_credential"
     static let inviteKey = "seismik.privacy.guardian_url"
     static let sensorVersionKey = "seismik.privacy.sensor_version"
+    /// Marca local (Keychain) de que en este teléfono alguien se declaró menor. No sale del dispositivo.
+    static let declaredMinorKey = "seismik.privacy.declared_minor"
     static let disclosure = "La detección colaborativa es voluntaria. Lee el acelerómetro y envía a Seismik resúmenes de sacudidas candidatas, hora, ubicación e identificador de instalación. No envía lecturas crudas continuamente. El modo en segundo plano también funciona con la pantalla apagada, muestra una notificación permanente y consume batería y datos. Puedes desactivar cada modo en Ajustes; hacerlo no desactiva las alertas sísmicas."
 
     static func isAuthorized(defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
@@ -62,6 +64,8 @@ final class NativePrivacyModel: ObservableObject {
     /// Último estado conocido de la solicitud al representante.
     @Published var parentState: String?
     var waitingForGuardian: Bool { !allowed && guardianURL != nil }
+    /// Quien se declaró menor en este teléfono no puede cambiar a «adulto» tocando otra opción.
+    @Published var declaredMinor = (try? KeychainStore.shared.string(for: NativePrivacyAccess.declaredMinorKey)) != nil
     @Published var busy = false
     @Published var notice: String?
     @Published var guardianURL: URL?
@@ -83,6 +87,7 @@ final class NativePrivacyModel: ObservableObject {
     }
 
     func chooseAdult() {
+        guard !declaredMinor else { return }
         let defaults = UserDefaults.standard
         defaults.set("adult", forKey: NativePrivacyAccess.modeKey)
         defaults.set(NativePrivacyAccess.version, forKey: NativePrivacyAccess.versionKey)
@@ -98,6 +103,8 @@ final class NativePrivacyModel: ObservableObject {
 
     func requestParent(ageBand: String) async {
         guard ["under_13", "13_17"].contains(ageBand), !busy else { return }
+        try? KeychainStore.shared.set("1", for: NativePrivacyAccess.declaredMinorKey)
+        declaredMinor = true
         busy = true
         defer { busy = false }
         do {
@@ -334,8 +341,10 @@ struct PersonalAccessView: View {
                     }
                 } else {
                     Section(header: Text("Tu edad"),
-                            footer: Text("Puedes ver los últimos sismos sin activar nada. Para recibir alertas en este iPhone, enviar reportes o usar Familia, Seismik usa identificadores del teléfono, tu ubicación si la permites y proveedores para enviarte los avisos. Los sensores siguen apagados hasta que los actives.")) {
-                        ForEach(ages, id: \.0) { option in
+                            footer: Text(privacy.declaredMinor
+                                ? "Indicaste que eres menor en este teléfono, así que solo se ofrece la autorización de tu representante. Si te equivocaste, escríbenos desde «Consultas y solicitudes (PQRS)»."
+                                : "Puedes ver los últimos sismos sin activar nada. Para recibir alertas en este iPhone, enviar reportes o usar Familia, Seismik usa identificadores del teléfono, tu ubicación si la permites y proveedores para enviarte los avisos. Los sensores siguen apagados hasta que los actives.")) {
+                        ForEach(ages.filter { !(privacy.declaredMinor && $0.0 == "adult") }, id: \.0) { option in
                             Button {
                                 age = option.0
                                 informed = false

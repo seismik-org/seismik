@@ -96,6 +96,58 @@ void main() {
     client.close();
   });
 
+  testWidgets('quien se declaró menor ya no ve la opción de adulto', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'privacy.declared_minor': true});
+    final settings = MobileSettings();
+    await settings.load();
+    await tester.pumpWidget(
+      PrivacyEntry(
+        settings: settings,
+        authorizedApp: const MaterialApp(home: Text('personal services')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Tengo 18 años o más'), findsNothing);
+    expect(find.text('Tengo entre 13 y 17 años'), findsWidgets);
+    expect(find.textContaining('Indicaste que eres menor'), findsOneWidget);
+  });
+
+  testWidgets('pedir autorización como menor deja la marca en el dispositivo', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = MockClient((request) async => http.Response('', 500));
+    final settings = MobileSettings();
+    await settings.load();
+    await tester.pumpWidget(
+      PrivacyEntry(
+        settings: settings,
+        httpClient: client,
+        authorizedApp: const MaterialApp(home: Text('personal services')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tengo entre 13 y 17 años').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Solicitar autorización a mi representante'));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('privacy.declared_minor'), isTrue);
+    expect(prefs.getString('privacy.access_mode'), isNull);
+    expect(find.text('personal services'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    client.close();
+  });
+
   test(
     'legacy sensor default is not upgraded into consent; real choices persist',
     () async {

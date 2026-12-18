@@ -35,6 +35,8 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
   bool _allowed = false;
   bool _busy = true;
   bool _informed = false;
+  // Marca local: en este teléfono alguien se declaró menor. No sale del dispositivo.
+  bool _declaredMinor = false;
   String? _age;
   String? _parentUrl;
   String? _credential;
@@ -51,6 +53,7 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
+    _declaredMinor = prefs.getBool('privacy.declared_minor') ?? false;
     final mode = prefs.getString('privacy.access_mode');
     if (mode == 'adult' &&
         prefs.getString('privacy.access_version') == version) {
@@ -72,7 +75,7 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
   }
 
   Future<void> _adult() async {
-    if (_age != 'adult' || !_informed) return;
+    if (_age != 'adult' || !_informed || _declaredMinor) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('privacy.access_mode', 'adult');
     await prefs.setString('privacy.access_version', version);
@@ -89,7 +92,10 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
 
   Future<void> _requestParent() async {
     if (_age != 'under_13' && _age != '13_17') return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('privacy.declared_minor', true);
     setState(() {
+      _declaredMinor = true;
       _busy = true;
       _notice = null;
     });
@@ -286,12 +292,13 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
                 decoration: const InputDecoration(
                   labelText: 'Edad, sin fecha de nacimiento',
                 ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'adult',
-                    child: Text('Tengo 18 años o más'),
-                  ),
-                  DropdownMenuItem(
+                items: [
+                  if (!_declaredMinor)
+                    const DropdownMenuItem(
+                      value: 'adult',
+                      child: Text('Tengo 18 años o más'),
+                    ),
+                  const DropdownMenuItem(
                     value: '13_17',
                     child: Text('Tengo entre 13 y 17 años'),
                   ),
@@ -304,6 +311,13 @@ class _PrivacyEntryState extends State<PrivacyEntry> {
                     ? null
                     : (value) => setState(() => _age = value),
               ),
+              if (_declaredMinor)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Indicaste que eres menor en este teléfono, así que solo se ofrece la autorización de tu representante. Si te equivocaste, escríbenos desde PQRS (pqrs.seismik.org).',
+                  ),
+                ),
               if (_age == 'adult') ...[
                 CheckboxListTile(
                   value: _informed,

@@ -487,12 +487,13 @@ public final class SeismikState: ObservableObject {
             guard var controller = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return }
             while let presented = controller.presentedViewController { controller = presented }
             var status = "unavailable"
-            var upper: Int?
+            var under18: Bool?
             do {
                 switch try await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: controller) {
                 case .sharing(let range):
                     status = "shared"
-                    upper = range.upperBound
+                    // Del rango solo se conserva si es menor o no; el valor nunca sale del teléfono.
+                    under18 = (range.upperBound ?? Int.max) < 18
                 case .declinedSharing:
                     status = "not_shared"
                 @unknown default:
@@ -501,8 +502,17 @@ public final class SeismikState: ObservableObject {
             } catch {
                 status = "unavailable"  // Cuenta no apta, sin red o sin la capacidad.
             }
+            // Solo se informa al servidor si el resultado cambió desde la última vez, o si hay un
+            // indicio de menor (para que el aviso de confirmar la edad siga vigente).
+            let outcome = under18 == true ? "minor" : (under18 == false ? "adult" : "unshared")
+            let lastKey = "age_signal.last.\(digest)"
+            if outcome != "minor", UserDefaults.standard.string(forKey: lastKey) == outcome {
+                UserDefaults.standard.set(Date(), forKey: key)
+                return
+            }
             do {
-                let result = try await apiClient.sendAgeSignal(status: status, ageUpper: upper)
+                let result = try await apiClient.sendAgeSignal(status: status, under18: under18)
+                UserDefaults.standard.set(outcome, forKey: lastKey)
                 UserDefaults.standard.set(Date(), forKey: key)
                 if result.minor {
                     ageNotice = "Para usar Familia necesitas la autorización de tu representante. Pídela desde myaccount.seismik.org."

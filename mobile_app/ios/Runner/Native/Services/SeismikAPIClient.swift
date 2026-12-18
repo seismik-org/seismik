@@ -825,13 +825,15 @@ public final class SeismikAPIClient {
         try assertSuccess(response, data: data)
     }
 
-    /// Envía la señal de edad de Apple (Declared Age Range). Solo es un indicio
-    /// para pedir la verificación con Didit; el servidor no guarda el rango.
-    public func sendAgeSignal(status: String, ageUpper: Int?) async throws -> (ageCheckRequired: Bool, minor: Bool) {
+    /// Envía la señal de edad de Apple (Declared Age Range). Solo es un indicio para pedir la
+    /// verificación con Didit. Sale únicamente si es menor o no (`under_18`): ni el rango ni la
+    /// edad viajan al servidor, que tampoco los guarda.
+    public func sendAgeSignal(status: String, under18: Bool?) async throws -> (ageCheckRequired: Bool, minor: Bool) {
         var request = try accountRequest(path: "v1/account/age-signal")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["source": "apple", "status": status, "age_upper": ageUpper.map { $0 as Any } ?? NSNull()]
+        var body: [String: Any] = ["source": "apple", "status": status]
+        if let under18 { body["under_18"] = under18 }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await sendAccountRequest(request)
         try assertSuccess(response, data: data)
