@@ -1,4 +1,3 @@
-"""Reglas fijas del buzón de abuso. El modelo propone; este módulo decide."""
 from __future__ import annotations
 
 CATEGORIES = (
@@ -6,13 +5,12 @@ CATEGORIES = (
     "suplantacion", "uso_indebido_de_datos", "contenido_ofensivo", "otro",
 )
 URGENCIES = ("low", "medium", "high", "critical")
-# Sólo estas categorías, con urgencia media o más, permiten la suspensión cautelar del chat.
 SUSPENDABLE = frozenset({"acoso", "amenaza", "contenido_sexual", "menor_en_riesgo", "extorsion", "suplantacion"})
 SUSPENDABLE_URGENCY = frozenset({"medium", "high", "critical"})
 MAX_TURNS = 24
 MAX_CHARS = 1200
 SUSPENSION_HOURS = 72
-CASE_RETENTION_DAYS = 730  # lo que dice la política de privacidad
+CASE_RETENTION_DAYS = 730
 
 OFF_TOPIC = (
     "Este canal solo atiende reportes de abuso en Seismik, por ejemplo acoso o amenazas en el chat "
@@ -66,14 +64,12 @@ def may_suspend(category: str, urgency: str) -> bool:
     return category in SUSPENDABLE and urgency in SUSPENDABLE_URGENCY
 
 
-# Pausa de TODA la cuenta: solo daños graves, urgencia alta y evidencia confirmada en los registros.
 ACCOUNT_CATEGORIES = frozenset({"menor_en_riesgo", "contenido_sexual", "extorsion", "amenaza"})
 ACCOUNT_URGENCY = frozenset({"high", "critical"})
 ASSESSMENTS = ("confirmed", "plausible", "insufficient", "not_supported")
 
 
 def decide_action(*, category: str, urgency: str, assessment: str, verified: bool, has_target: bool) -> str:
-    """Devuelve "none", "chat" o "account". El modelo solo aporta la valoración; esta función decide."""
     if not verified or not has_target or assessment == "not_supported" or not may_suspend(category, urgency):
         return "none"
     if assessment == "confirmed" and category in ACCOUNT_CATEGORIES and urgency in ACCOUNT_URGENCY:

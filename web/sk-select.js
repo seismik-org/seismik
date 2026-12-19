@@ -1,5 +1,3 @@
-/* Selector propio de Seismik. Mantiene el <select> real (formularios, validación y scripts siguen igual)
-   y lo reemplaza visualmente por un desplegable accesible con teclado. */
 (function () {
   'use strict';
   var uid = 0, all = [];
@@ -15,7 +13,7 @@
     btn.innerHTML = '<span class="sk-select-label"></span>' + caret;
     var list = document.createElement('ul'); list.className = 'sk-select-list'; list.id = id; list.setAttribute('role', 'listbox'); list.tabIndex = -1;
     sel.parentNode.insertBefore(wrap, sel);
-    wrap.appendChild(btn); wrap.appendChild(sel); wrap.appendChild(list); // el botón va primero: el <label> lo enfoca
+    wrap.appendChild(btn); wrap.appendChild(sel); wrap.appendChild(list);
     sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
     var labelEl = btn.firstChild, items = [], act = -1, typed = '', typedT, lastSig = '';
 
@@ -110,7 +108,7 @@
       ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
         if (n.nodeType !== 1) return; if (n.tagName === 'SELECT') enhance(n); else if (n.querySelectorAll) scan(n); }); });
     }).observe(document.body, { childList: true, subtree: true }); } catch (_) {}
-    // Los scripts de cada página asignan select.value sin avisar: se vigila de forma ligera.
+
     setInterval(function () { all.forEach(function (c) { c.check(); }); }, 350);
     document.addEventListener('mousedown', function (e) { all.forEach(function (c) { if (!c.wrap.contains(e.target)) c.close(); }); });
   }

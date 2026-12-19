@@ -1,5 +1,3 @@
-/* Barra de carga de Seismik (sin dependencias ni estilos en línea: compatible con el CSP de los portales).
-   Continúa entre páginas: al navegar guarda su avance y la página siguiente la retoma desde ahí. */
 (function () {
   'use strict';
   if (window.__skTopbar) return;
@@ -18,7 +16,7 @@
       glow = document.createElement('div'); glow.className = 'sk-glow';
       host.appendChild(bar); host.appendChild(glow);
     }
-    root.appendChild(host); // Cuenta con <html>: los portales que reescriben <body> no la borran.
+    root.appendChild(host);
   }
   function set(v) {
     value = v;
@@ -51,7 +49,7 @@
   }
   function finish() {
     if (!active) return;
-    // Visible un instante mínimo para que no parpadee en páginas rápidas.
+
     var wait = Math.max(0, 450 - (Date.now() - shownAt));
     setTimeout(function () {
       if (!active) return;
@@ -64,7 +62,7 @@
   }
 
   start(resume());
-  // Si algún script de la página la quita del documento, vuelve a colocarse.
+
   try { new MutationObserver(function () { if (host && host.parentNode !== document.documentElement) build(); })
     .observe(document.documentElement, { childList: true }); } catch (_) {}
 
@@ -74,7 +72,7 @@
   window.addEventListener('pagehide', save);
 
   var guard;
-  // Si la navegación no descarga la página (aplicaciones de una sola página), la barra termina sola.
+
   function go() { start(value > 0.05 && active ? value : 0.08); save(); clearTimeout(guard); guard = setTimeout(finish, 9000); }
   try {
     ['pushState'].forEach(function (m) {

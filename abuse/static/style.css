@@ -31,13 +31,12 @@ input{width:100%;padding:11px 14px;border:1px solid var(--line-strong);border-ra
 .sr{position:absolute;left:-9999px}.site-footer{border-top:1px solid var(--line);padding:22px 0;color:var(--faint);font-size:.85rem;text-align:center}.site-footer a{color:var(--muted)}a{color:var(--primary)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* Barra de carga de Seismik: aparece arriba al abrir o cambiar de página y se desvanece sin cortes. */
 #sk-topbar{position:fixed;top:0;left:0;right:0;height:5px;z-index:2147483647;pointer-events:none;opacity:0;transition:opacity .7s cubic-bezier(.4,0,.2,1)}
 #sk-topbar.on{opacity:1;transition-duration:.25s}
 #sk-topbar .sk-bar{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);transition:transform .6s cubic-bezier(.22,.8,.3,1);will-change:transform;
   background:linear-gradient(90deg,#4aa8f0,#7cc4ff,#a9d8ff,#ff9a7d,#ff7a59,#ff9a7d,#a9d8ff,#7cc4ff,#4aa8f0);background-size:300% 100%;
   animation:sk-flow 2.2s linear infinite;
-  /* El borde derecho se difumina: la barra nunca termina en un corte seco. */
+
   -webkit-mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 70px),transparent 100%);mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 70px),transparent 100%);
   filter:drop-shadow(0 0 7px rgb(124 196 255 / .8)) drop-shadow(0 0 16px rgb(255 122 89 / .4))}
 #sk-topbar .sk-bar::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgb(255 255 255 / .7) 50%,transparent 70%);

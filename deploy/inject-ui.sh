@@ -1,9 +1,4 @@
 #!/bin/sh
-# Capa de interfaz compartida de Seismik sobre /srv (idempotente):
-#  - barra de carga (topbar.css/js) en todas las páginas,
-#  - selector propio (sk-select.css/js) en las páginas con <select>,
-#  - estilo de I Felt It (ifeltit-seismik.css).
-# Requiere que web/topbar.*, web/sk-select.* y web/ifeltit-seismik.css ya estén copiados a /srv.
 V=3
 TB="<link rel=\"stylesheet\" href=\"/topbar.css?v=$V\"><script src=\"/topbar.js?v=$V\"></script>"
 SEL='<link rel="stylesheet" href="/sk-select.css?v=1"><script src="/sk-select.js?v=1" defer></script>'

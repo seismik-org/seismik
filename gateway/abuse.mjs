@@ -1,5 +1,3 @@
-// abuse.seismik.org: buzón de reportes de abuso (Cloud Run privado, `seismik-abuse`).
-// El gateway solo reenvía las rutas conocidas y nunca pasa cookies al servicio.
 export const ABUSE_HOSTS = new Set(["abuse.seismik.org"]);
 const ORIGIN = "https://seismik-abuse-izkzxyaukq-ue.a.run.app";
 const ROUTES = new Map([

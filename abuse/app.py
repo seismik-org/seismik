@@ -1,8 +1,3 @@
-"""abuse.seismik.org: buzón de reportes de abuso atendido por IA las 24 horas.
-
-El modelo (Gemini Flash-Lite en Vertex AI, sin razonamiento) solo conversa y propone; todas las acciones
-(enviar el reporte, suspender el chat de otra cuenta) las decide el código con reglas fijas de `policy.py`.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +28,8 @@ PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "seismik-15bbb")
 MODEL = os.getenv("ABUSE_MODEL", "gemini-3.5-flash-lite")
 MODEL_LOCATION = os.getenv("ABUSE_MODEL_LOCATION", "global")
 DATABASE = os.getenv("ABUSE_FIRESTORE_DATABASE", "abuse-cases")
-API_BASE = os.getenv("ABUSE_API_BASE", "https://seismik-api-izkzxyaukq-ue.a.run.app")
+API_BASE = os.getenv("ABUSE_API_BASE", "https://internal.api.seismik.org")
+API_AUDIENCE = os.getenv("ABUSE_API_AUDIENCE", "https://seismik-api-izkzxyaukq-ue.a.run.app")
 SUPPORT_EMAIL = os.getenv("ABUSE_SUPPORT_EMAIL", "support@seismik.org")
 MAIL_FROM = os.getenv("ABUSE_MAIL_FROM", "Seismik Abuso <noreply@seismik.org>")
 INTERNAL_SECRET = os.getenv("SEISMIK_ABUSE_INTERNAL_SECRET", "").strip()
@@ -61,7 +57,6 @@ async def headers(request: Request, call_next):
     return response
 
 
-# --- Límites en memoria: no se guarda ninguna IP, solo un hash que cambia cada día. ---------------
 _hits: dict[str, deque[float]] = defaultdict(deque)
 _DAY_SALT = {"day": -1, "salt": b""}
 
@@ -88,7 +83,6 @@ def _limited(key: str, limit: int, window: int) -> bool:
     return False
 
 
-# --- Token firmado por la app ------------------------------------------------------------------
 def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
@@ -111,7 +105,6 @@ def verify_token(token: str | None) -> dict[str, Any] | None:
     return claims
 
 
-# --- Modelo ----------------------------------------------------------------------------------
 _credentials: dict[str, Any] = {}
 
 
@@ -150,7 +143,6 @@ async def ask_model(turns: list[dict[str, str]]) -> dict[str, Any]:
         "generationConfig": {
             "temperature": 0.3, "maxOutputTokens": 700,
             "responseMimeType": "application/json", "responseSchema": policy.RESPONSE_SCHEMA,
-            # Sin razonamiento: respuestas rápidas, baratas y sin tokens de "pensar".
             "thinkingConfig": {"thinkingBudget": 0},
         },
     }
@@ -162,7 +154,6 @@ async def ask_model(turns: list[dict[str, str]]) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-# --- Almacenamiento y avisos ------------------------------------------------------------------
 _store: dict[str, Any] = {}
 
 
@@ -214,8 +205,8 @@ def _internal_headers() -> dict[str, str]:
 async def _api_post(path: str, body: dict[str, Any]) -> dict[str, Any]:
     headers = _internal_headers()
     try:
-        headers["X-Serverless-Authorization"] = "Bearer " + await _identity_token(API_BASE)
-    except Exception:  # noqa: BLE001
+        headers["X-Serverless-Authorization"] = "Bearer " + await _identity_token(API_AUDIENCE)
+    except Exception:
         LOGGER.warning("Sin identidad de Cloud Run para llamar al API")
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -233,7 +224,6 @@ async def fetch_evidence(claims: dict[str, Any]) -> dict[str, Any]:
 
 
 async def analyze_evidence(summary: str, category: str, urgency: str, evidence: dict[str, Any]) -> dict[str, Any]:
-    """Segunda consulta al modelo: valora los mensajes reales. Si falla, la valoración es "insufficient"."""
     messages = evidence.get("messages") or []
     if not evidence.get("available") or not messages:
         return {"assessment": "insufficient", "rationale": "No hay mensajes disponibles (expiran a las 24 horas).", "evidence_indexes": []}
@@ -251,7 +241,7 @@ async def analyze_evidence(summary: str, category: str, urgency: str, evidence: 
             response = await client.post(_model_url(), json=body, headers={"Authorization": f"Bearer {await _vertex_token()}"})
         response.raise_for_status()
         data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
-    except Exception:  # noqa: BLE001
+    except Exception:
         LOGGER.exception("Fallo el análisis de evidencia")
         return {"assessment": "insufficient", "rationale": "El análisis automático falló.", "evidence_indexes": []}
     assessment = data.get("assessment") if data.get("assessment") in policy.ASSESSMENTS else "insufficient"
@@ -261,7 +251,6 @@ async def analyze_evidence(summary: str, category: str, urgency: str, evidence: 
 
 
 async def suspend_target(claims: dict[str, Any], case_id: str, scope: str = "chat") -> str | None:
-    """Pide al API la pausa; devuelve la fecha de fin o None si el API la rechazó."""
     if not INTERNAL_SECRET or not claims.get("tid"):
         return None
     data = await _api_post("/v1/account/internal/abuse/suspend", {
@@ -270,7 +259,6 @@ async def suspend_target(claims: dict[str, Any], case_id: str, scope: str = "cha
     return str(data["until"]) if data.get("suspended") else None
 
 
-# --- API pública --------------------------------------------------------------------------------
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["user", "model"]
@@ -310,7 +298,7 @@ async def chat(payload: ChatRequest, request: Request) -> JSONResponse:
     claims = verify_token(payload.token)
     try:
         data = await ask_model(turns)
-    except Exception:  # noqa: BLE001 - el asistente nunca debe tumbar el canal de reportes
+    except Exception:
         LOGGER.exception("Fallo del modelo")
         return JSONResponse({"reply": "No pude responder ahora. Escribe a support@seismik.org o intenta de nuevo en un momento.\n\n" + policy.EMERGENCY})
     if not data.get("on_topic", False):
@@ -340,7 +328,6 @@ async def chat(payload: ChatRequest, request: Request) -> JSONResponse:
                     action = "none"
         case = {
             "case_id": case_id, "created_at": datetime.now(timezone.utc).isoformat(), "status": "open",
-            # Firestore borra el caso solo (política TTL sobre este campo); soporte lo amplía a mano si hay un proceso.
             "expire_at": datetime.now(timezone.utc) + timedelta(days=policy.CASE_RETENTION_DAYS),
             "category": category, "urgency": urgency, "involves_minor": involves_minor,
             "summary": str(data.get("summary", ""))[:1500],
@@ -354,7 +341,7 @@ async def chat(payload: ChatRequest, request: Request) -> JSONResponse:
         }
         try:
             await save_case(case)
-        except Exception:  # noqa: BLE001
+        except Exception:
             LOGGER.exception("No se pudo guardar el caso")
             raise HTTPException(503, "No pude guardar el reporte. Inténtalo de nuevo o escribe a support@seismik.org.")
         await send_support_email(case)
