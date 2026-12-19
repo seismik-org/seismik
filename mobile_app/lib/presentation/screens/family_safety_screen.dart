@@ -12,7 +12,8 @@ import '../../core/platform.dart';
 import '../../services/app_links.dart';
 import '../../state/family_state.dart';
 import '../widgets/adaptive.dart';
-import '../widgets/family_messages_card.dart';
+import '../widgets/material_loader.dart';
+import 'family_chats_screen.dart';
 
 /// Búsqueda de familiares.
 ///
@@ -31,7 +32,7 @@ class FamilySafetyScreen extends StatelessWidget {
     if (family.account == null) {
       body = _SignInPrompt(family: family);
     } else if (circle == null && family.loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const Center(child: AdaptiveSpinner());
     } else if (circle == null && family.error != null) {
       body = ListView(
         padding: const EdgeInsets.all(24),
@@ -144,7 +145,7 @@ class _SignInPrompt extends StatelessWidget {
           icon: family.signingIn
               ? const SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: MaterialLoader(size: 18, strokeWidth: 2),
                 )
               : const Icon(Icons.login_rounded),
           label: Text(
@@ -377,16 +378,10 @@ class _CircleView extends StatelessWidget {
               ),
             ),
           if (circle.you != null)
-            FamilyConversationsCard(
+            FamilyChatsEntryCard(
               key: ValueKey('${family.account!.uid}:${circle.circleId}'),
-              api: family.seismik.api,
-              uid: family.account!.uid,
-              circleId: circle.circleId,
-              senderId: circle.you!.memberId,
-              members: circle.members,
-              nameFor: family.nameFor,
-              active: isActive,
-              hasSignal: family.seismik.hasSignal,
+              family: family,
+              circle: circle,
             ),
           SwitchListTile.adaptive(
             title: const Text('Ubicación automática tras una alerta'),

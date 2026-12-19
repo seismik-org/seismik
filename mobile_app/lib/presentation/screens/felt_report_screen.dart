@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/platform.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/material_loader.dart';
 import '../widgets/report_event_picker.dart';
 
 import '../../data/models/citizen_report.dart';
@@ -475,7 +476,7 @@ class _FeltReportScreenState extends State<FeltReportScreen> {
             if (_loadingAgencies)
               const Padding(
                 padding: EdgeInsets.all(14),
-                child: Center(child: CupertinoActivityIndicator()),
+                child: Center(child: AdaptiveSpinner(size: 28)),
               )
             else
               for (final AgencyRoute agency in _agencies)

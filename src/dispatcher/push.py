@@ -292,6 +292,20 @@ def notification_content(
 ) -> tuple[str, str, dict[str, Any]]:
     if event.get("type") == "family_status":
         return family_notification_content(event)
+    if event.get("type") == "family_message":
+        name = str(event.get("display_name") or "Tu familiar")
+        private = bool(event.get("private"))
+        return (
+            f"{name} te escribió" if private else f"{name} en el chat familiar",
+            "Abre Seismik para leer el mensaje.",
+            {
+                "type": "family_message",
+                "event_id": event["event_id"],
+                "display_name": name,
+                "private": "true" if private else "false",
+                "sender_id": str(event.get("sender_public_id") or ""),
+            },
+        )
     if event.get("type") == "official_report_update":
         report = event["preferred_report"]
         magnitude = report.get("magnitude")

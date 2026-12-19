@@ -35,6 +35,10 @@ String translatedApiError(String detail, int? status, {String? code}) {
         'Espera un minuto antes de enviar otro mensaje. El texto sigue guardado.',
     'Retry with the same message identifier':
         'El servicio está ocupado. El mensaje sigue pendiente y se reintentará sin duplicarlo.',
+    'chat_suspended':
+        'Tu chat está en revisión de seguridad. Nuestro equipo se comunicará contigo. Tus alertas y tu cuenta siguen funcionando.',
+    'account_suspended':
+        'Tu cuenta está en revisión de seguridad por unas horas. Nuestro equipo se comunicará contigo. Las alertas sísmicas siguen funcionando.',
     'Unexpected API response':
         'La respuesta del servicio no se pudo interpretar. Vuelve a intentarlo.',
   };

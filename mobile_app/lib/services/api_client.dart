@@ -1138,6 +1138,20 @@ class ApiClient {
     if (response.statusCode != 204) _decode(response);
   }
 
+  /// Enlace de corta vida a abuse.seismik.org. Prueba quién reporta y contra
+  /// quién, con identificadores opacos: el sitio nunca recibe nombre ni correo.
+  Future<Uri> createAbuseReportLink({String? targetId}) async {
+    final response = await _http
+        .post(
+          _uri('/v1/family/abuse/session'),
+          headers: await _accountHeaders(),
+          body: jsonEncode(<String, dynamic>{'target_id': ?targetId}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final Map<String, dynamic> data = _decode(response);
+    return Uri.parse(data['url'].toString());
+  }
+
   Future<void> setFamilyMessageBlock(String recipientId, bool blocked) async {
     final response = await _http
         .post(

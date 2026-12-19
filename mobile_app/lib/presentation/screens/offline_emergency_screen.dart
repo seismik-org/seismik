@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/models/seismic_event.dart';
 import '../../services/emergency_store.dart';
 import '../../state/seismik_state.dart';
+import '../widgets/material_loader.dart';
 import 'event_detail_screen.dart';
 import 'felt_report_screen.dart';
 import 'government_sources_screen.dart';
@@ -132,7 +133,7 @@ class _OfflineEmergencyScreenState extends State<OfflineEmergencyScreen> {
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: MaterialLoader(size: 16, strokeWidth: 2),
                 )
               : const Icon(Icons.sync),
           label: Text(

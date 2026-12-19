@@ -75,6 +75,9 @@ class FamilyNotification {
     required this.needsHelp,
     required this.opened,
     this.locationOnly = false,
+    this.isMessage = false,
+    this.privateChat = false,
+    this.senderId,
   });
 
   factory FamilyNotification.fromData(
@@ -85,18 +88,37 @@ class FamilyNotification {
     needsHelp: data['status']?.toString() == 'need_help',
     opened: opened,
     locationOnly: data['status']?.toString() == 'location_only',
+    isMessage: data['type']?.toString() == messageType,
+    privateChat: data['private']?.toString() == 'true',
+    senderId: (data['sender_id'] ?? '').toString().isEmpty
+        ? null
+        : data['sender_id'].toString(),
   );
 
   static const String type = 'family_status';
 
+  /// Mensaje nuevo del chat familiar. El texto nunca viaja en el aviso.
+  static const String messageType = 'family_message';
+
   final String displayName;
   final bool needsHelp;
   final bool locationOnly;
+  final bool isMessage;
+
+  /// Mensaje de un chat individual (no del grupo).
+  final bool privateChat;
+
+  /// Identificador público de quien escribió; abre su chat privado.
+  final String? senderId;
 
   /// La persona tocó el aviso: hay que llevarla a la pestaña Familia.
   final bool opened;
 
-  String get title => locationOnly
+  String get title => isMessage
+      ? (privateChat
+            ? '$displayName te escribió'
+            : '$displayName en el chat familiar')
+      : locationOnly
       ? '$displayName: ubicación disponible'
       : needsHelp
       ? '$displayName necesita ayuda'
@@ -289,7 +311,8 @@ class NotificationService {
     if (type.isEmpty) return;
     // Un aviso familiar no es un sismo: convertirlo en SeismicEvent lo metía
     // en el historial y en el mapa como un evento sin coordenadas.
-    if (type == FamilyNotification.type) {
+    if (type == FamilyNotification.type ||
+        type == FamilyNotification.messageType) {
       _family.add(FamilyNotification.fromData(data, opened: opened));
       return;
     }
@@ -505,7 +528,8 @@ String _strongShakingBody(Map<String, dynamic> data) {
 bool _isCritical(Map<String, dynamic> data) => _isCriticalStringMap(data);
 
 bool _isFamily(Map<String, dynamic> data) =>
-    data['type']?.toString() == FamilyNotification.type;
+    data['type']?.toString() == FamilyNotification.type ||
+    data['type']?.toString() == FamilyNotification.messageType;
 
 Future<void> _showFamilyNotification(
   FlutterLocalNotificationsPlugin plugin,

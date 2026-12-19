@@ -314,7 +314,14 @@ class FamilyState extends ChangeNotifier {
     }
   }
 
+  /// Chat que debe abrirse tras tocar un aviso de mensaje: `null` = nada,
+  /// `''` = chat del grupo, otro valor = identificador del familiar.
+  String? pendingChat;
+
   void _onFamilyNotification(FamilyNotification notice) {
+    if (notice.opened && notice.isMessage) {
+      pendingChat = notice.privateChat ? (notice.senderId ?? '') : '';
+    }
     if (notice.opened) openRequests.value++;
     unawaited(refresh());
   }

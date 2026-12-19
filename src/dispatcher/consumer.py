@@ -108,6 +108,8 @@ class StreamConsumer:
                 await self._handle_official(event)
             elif event_type == "family_status":
                 await self._handle_family_status(event)
+            elif event_type == "family_message":
+                await self._handle_family_message(event)
             elif event_type == "admin_drill":
                 await self._handle_admin_drill(event)
             else:
@@ -348,8 +350,30 @@ class StreamConsumer:
             event["event_id"], result.attempted, result.succeeded,
         )
 
-    async def _family_targets(self, circle_id: str, reporter: str) -> list[DeviceTarget]:
+    async def _handle_family_message(self, event: dict[str, Any]) -> None:
+        """Avisa de un mensaje nuevo del chat familiar (grupal o privado), sin su texto."""
+
+        claim = f"seismik:family:push:{event['event_id']}"
+        if not await self.redis.set(claim, "1", nx=True, ex=86_400):
+            return
+        recipient = event.get("recipient_member_id")
+        targets = await self._family_targets(
+            str(event["circle_id"]), str(event["member_id"]),
+            only=str(recipient) if recipient else None,
+        )
+        result = await self.push.send(event, targets, critical=False)
+        await self._remove_invalid(result.invalid_device_ids)
+        LOGGER.info(
+            "Family message push event_id=%s private=%s attempted=%d succeeded=%d",
+            event["event_id"], bool(recipient), result.attempted, result.succeeded,
+        )
+
+    async def _family_targets(
+        self, circle_id: str, reporter: str, only: str | None = None
+    ) -> list[DeviceTarget]:
         members = {str(item) for item in await self.redis.smembers(family_members_key(circle_id))}
+        if only is not None:
+            members &= {only}
         linked_devices: set[str] = set()
         unlinked_members: set[str] = set()
         for member in members - {reporter}:
