@@ -14,20 +14,11 @@
         "enabled": true,
         "required": true,
         "stations": [
-          {"network": "CM", "station": "ARGC", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 9.857669, "longitude": -74.245833},
-          {"network": "CM", "station": "CAP2", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 8.644522, "longitude": -77.360388},
-          {"network": "CM", "station": "CRJC", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 11.020012, "longitude": -72.8816},
-          {"network": "CM", "station": "FLO2", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 1.582667, "longitude": -75.652667},
           {"network": "CM", "station": "HEL", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 6.1909, "longitude": -75.529},
           {"network": "CM", "station": "LCBC", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 8.857167, "longitude": -76.367667},
-          {"network": "CM", "station": "MAP", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 4.003667, "longitude": -81.606003},
-          {"network": "CM", "station": "OCA", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 8.23993, "longitude": -73.31938},
-          {"network": "CM", "station": "PRA", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 3.713833, "longitude": -74.886167},
           {"network": "CM", "station": "PRV", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 13.376167, "longitude": -81.3635},
           {"network": "CM", "station": "RUS", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 5.8925, "longitude": -73.083167},
-          {"network": "CM", "station": "SJC", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 9.896667, "longitude": -75.1795},
           {"network": "CM", "station": "SMAR", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 11.163833, "longitude": -74.2245},
-          {"network": "CM", "station": "TUM", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 1.823667, "longitude": -78.72667},
           {"network": "CM", "station": "URI", "location": "00", "channel": "HHZ", "selector": "HHZ", "latitude": 11.702, "longitude": -71.993}
         ]
       },
@@ -40,7 +31,7 @@
         "stations": [
           {"network": "CX", "station": "PB01", "channel": "HHZ", "latitude": -21.04323, "longitude": -69.4874},
           {"network": "CX", "station": "PB03", "channel": "HHZ", "latitude": -22.04847, "longitude": -69.7531},
-          {"network": "CX", "station": "PB07", "channel": "HHZ", "latitude": -21.72667, "longitude": -69.88618},
+          {"network": "CX", "station": "PB02", "channel": "HHZ", "latitude": -21.31973, "longitude": -69.89603},
           {"network": "CX", "station": "PB09", "channel": "HHZ", "latitude": -21.79638, "longitude": -69.24192}
         ]
       },
@@ -65,9 +56,6 @@
         "required": false,
         "metadata_url": "https://geofon.gfz.de/fdsnws/station/1/",
         "stations": [
-          {"network": "GE", "station": "BBJI", "channel": "BHZ", "country_code": "ID", "zone_id": "ID_sunda", "latitude": -7.462603, "longitude": 107.65},
-          {"network": "GE", "station": "JAGI", "channel": "BHZ", "country_code": "ID", "zone_id": "ID_sunda", "latitude": -8.4702, "longitude": 114.1521},
-          {"network": "GE", "station": "MNAI", "channel": "BHZ", "country_code": "ID", "zone_id": "ID_sunda", "latitude": -4.3605, "longitude": 102.9557},
           {"network": "CZ", "station": "KHC", "channel": "HHZ", "country_code": "CZ", "zone_id": "EU_central", "latitude": 49.1309, "longitude": 13.5782},
           {"network": "CZ", "station": "NKC", "channel": "HHZ", "country_code": "CZ", "zone_id": "EU_central", "latitude": 50.2331, "longitude": 12.4479},
           {"network": "CZ", "station": "PRU", "channel": "HHZ", "country_code": "CZ", "zone_id": "EU_central", "latitude": 49.9883, "longitude": 14.5417}
