@@ -11,7 +11,6 @@ import '../widgets/adaptive.dart';
 
 const String abuseReportUrl = 'https://abuse.seismik.org/';
 
-/// Entrada en la pestaña Familia: los chats viven en su propia pantalla.
 class FamilyChatsEntryCard extends StatefulWidget {
   const FamilyChatsEntryCard({
     required this.family,
@@ -42,7 +41,7 @@ class _FamilyChatsEntryCardState extends State<FamilyChatsEntryCard> {
 
   @override
   Widget build(BuildContext context) {
-    // Un aviso de mensaje tocado deja aquí el chat que hay que abrir.
+
     final String? pending = widget.family.pendingChat;
     if (pending != null) {
       widget.family.pendingChat = null;
@@ -69,7 +68,6 @@ class _FamilyChatsEntryCardState extends State<FamilyChatsEntryCard> {
   }
 }
 
-/// Lista de chats estilo WhatsApp: el grupo y cada familiar por separado.
 class FamilyChatsScreen extends StatefulWidget {
   const FamilyChatsScreen({
     required this.family,
@@ -81,7 +79,6 @@ class FamilyChatsScreen extends StatefulWidget {
   final FamilyState family;
   final FamilyCircle circle;
 
-  /// `''` abre el grupo; otro valor abre el chat privado con ese familiar.
   final String? openChat;
 
   @override
@@ -189,7 +186,6 @@ class _FamilyChatsScreenState extends State<FamilyChatsScreen> {
   }
 }
 
-/// Una conversación (grupo o individual) con burbujas y compositor fijo abajo.
 class FamilyConversationScreen extends StatefulWidget {
   const FamilyConversationScreen({
     required this.api,
@@ -205,7 +201,6 @@ class FamilyConversationScreen extends StatefulWidget {
   final ApiClient api;
   final String uid, circleId, senderId, title;
 
-  /// `null` = chat del grupo.
   final FamilyMember? peer;
   final bool hasSignal;
 
@@ -313,8 +308,6 @@ class _FamilyConversationScreenState extends State<FamilyConversationScreen> {
     }
   }
 
-  /// Abre abuse.seismik.org con un enlace firmado: el sitio sabe en qué chat y
-  /// contra quién, pero nunca recibe el nombre ni el correo de quien reporta.
   Future<void> _reportAbuse({String? targetId}) async {
     try {
       final Uri link = await widget.api.createAbuseReportLink(
@@ -322,8 +315,7 @@ class _FamilyConversationScreenState extends State<FamilyConversationScreen> {
       );
       await launchUrl(link, mode: LaunchMode.externalApplication);
     } catch (_) {
-      // Sin sesión o sin conexión: el canal público sigue disponible, aunque
-      // sin saber de qué chat viene el reporte.
+
       await launchUrl(
         Uri.parse(abuseReportUrl),
         mode: LaunchMode.externalApplication,
@@ -541,7 +533,6 @@ class _BubbleView extends StatelessWidget {
   final bool showSender;
   final VoidCallback? onCancelPending;
 
-  /// Mantener pulsado un mensaje ajeno ofrece informarlo como abuso.
   final VoidCallback? onReport;
 
   @override

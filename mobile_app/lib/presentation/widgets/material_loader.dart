@@ -5,13 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/platform.dart';
 
-/// Indicador circular indeterminado estilo Material Design: un arco de
-/// extremos redondeados que se alarga y se acorta mientras gira.
-///
-/// La cabeza y la cola del arco avanzan con curvas distintas (cola retrasada),
-/// de modo que el trazo se expande y se contrae; el conjunto gira con una
-/// rotación continua más un desfase por ciclo, igual que el indicador de
-/// conexión de Proton VPN y el de Material 3.
 class MaterialLoader extends StatefulWidget {
   const MaterialLoader({
     this.size = 40,
@@ -23,7 +16,6 @@ class MaterialLoader extends StatefulWidget {
 
   final double size;
 
-  /// Por defecto, un 10 % del tamaño (mínimo 2).
   final double? strokeWidth;
   final Color? color;
   final String semanticsLabel;
@@ -71,8 +63,7 @@ class _MaterialLoaderState extends State<MaterialLoader>
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, _) {
-              // Una vuelta de «ciclo» dura 1333 ms; cinco ciclos completan el
-              // patrón de desfase antes de repetirse.
+
               final double t = _controller.value;
               final double cycle = (t * 5) % 1.0;
               return CustomPaint(
@@ -138,8 +129,6 @@ class _LoaderPainter extends CustomPainter {
       old.strokeWidth != strokeWidth;
 }
 
-/// Indicador de carga por plataforma: el de Material en Android y el nativo
-/// en iPhone.
 class AdaptiveSpinner extends StatelessWidget {
   const AdaptiveSpinner({this.size = 40, this.color, super.key});
 
