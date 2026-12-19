@@ -1,0 +1,26 @@
+/* Selector propio de Seismik: reemplaza el desplegable predeterminado del navegador. */
+.sk-select{position:relative;display:block;width:100%}
+.sk-select>select{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;min-height:0!important}
+.sk-select-btn{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:12px 14px;cursor:pointer;
+  background:var(--bg-soft,#0a101c);border:1px solid var(--line-strong,#2a3854);border-radius:14px;color:var(--text,#eef3ff);font:inherit;font-weight:500;
+  transition:border-color .18s,box-shadow .18s,background .18s}
+.sk-select-btn:hover{border-color:color-mix(in srgb,var(--primary,#7cc4ff) 55%,var(--line-strong,#2a3854))}
+.sk-select-btn:focus-visible,.sk-select.open .sk-select-btn{border-color:var(--primary,#7cc4ff);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#7cc4ff) 22%,transparent)}
+.sk-select-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sk-select.empty .sk-select-label{color:var(--muted,#9dadc8);font-weight:400}
+.sk-select-caret{flex:none;width:18px;height:18px;color:var(--muted,#9dadc8);transition:transform .22s cubic-bezier(.22,.8,.3,1),color .18s}
+.sk-select.open .sk-select-caret{transform:rotate(180deg);color:var(--primary,#7cc4ff)}
+.sk-select.disabled .sk-select-btn{opacity:.5;cursor:not-allowed}
+.sk-select-list{position:absolute;z-index:60;left:0;right:0;top:calc(100% + 6px);max-height:min(320px,50vh);overflow:auto;margin:0;padding:6px;list-style:none;
+  background:var(--surface,#0e1524);border:1px solid var(--line-strong,#2a3854);border-radius:16px;box-shadow:0 24px 60px -18px rgb(0 0 0 / .65);
+  opacity:0;transform:translateY(-6px) scale(.985);transform-origin:50% 0;visibility:hidden;pointer-events:none;
+  transition:opacity .16s ease,transform .2s cubic-bezier(.22,.8,.3,1),visibility 0s .2s;scrollbar-width:thin;scrollbar-color:var(--line-strong,#2a3854) transparent}
+.sk-select.open .sk-select-list{opacity:1;transform:none;visibility:visible;pointer-events:auto;transition-delay:0s}
+.sk-select.up .sk-select-list{top:auto;bottom:calc(100% + 6px);transform-origin:50% 100%}
+.sk-select-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;cursor:pointer;color:var(--text,#eef3ff);font-size:.92rem;line-height:1.35;font-weight:450}
+.sk-select-opt.active{background:color-mix(in srgb,var(--primary,#7cc4ff) 14%,transparent)}
+.sk-select-opt[aria-selected=true]{color:var(--primary,#7cc4ff);font-weight:650}
+.sk-select-opt[aria-selected=true]::after{content:"";flex:none;width:7px;height:12px;margin-right:2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px)}
+.sk-select-opt[aria-disabled=true]{opacity:.4;cursor:not-allowed}
+.sk-select-group{padding:10px 12px 4px;font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--faint,#6c7d9c);font-weight:700}
+@media (prefers-reduced-motion:reduce){.sk-select-list,.sk-select-caret{transition:none}}

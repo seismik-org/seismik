@@ -1,0 +1,52 @@
+/* I Felt It con el mismo lenguaje visual que el sitio principal y el portal de abuso.
+   Solo capa de presentación: el formulario, el mapa y sus scripts no cambian. */
+.felt-page{background:radial-gradient(900px 420px at 80% -8%,color-mix(in srgb,var(--primary) 13%,transparent),transparent 70%),radial-gradient(700px 380px at 0% 0%,color-mix(in srgb,var(--accent) 7%,transparent),transparent 70%),var(--bg);min-height:100vh}
+.felt-page .site-header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 84%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.felt-page .header-inner{height:64px;padding-block:0;display:flex;align-items:center;gap:14px}
+.felt-page .brand{font-weight:800;letter-spacing:.12em}.felt-page .brand img{width:34px;height:34px;border-radius:10px;object-fit:cover}
+.felt-page .header-note{font-size:.8rem;color:var(--muted);border:1px solid var(--line-strong);border-radius:999px;padding:4px 12px}
+.felt-page .felt-nav{gap:6px;margin-left:auto}.felt-page .felt-nav a{padding:7px 12px;border-radius:999px;transition:background .18s,color .18s}.felt-page .felt-nav a:hover{background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--primary)}
+.felt-page main{max-width:860px;margin:0 auto;padding:34px 24px 72px}
+.felt-page .hero{align-items:flex-end;gap:24px;padding-bottom:6px}
+.felt-page .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:.72rem;letter-spacing:.14em;color:var(--primary);background:color-mix(in srgb,var(--primary) 10%,transparent);border:1px solid color-mix(in srgb,var(--primary) 28%,transparent);border-radius:999px;padding:6px 13px}
+.felt-page h1{font-size:clamp(2.1rem,5vw,3.1rem);letter-spacing:-.03em;line-height:1.08;margin:14px 0 10px}
+.felt-page .intro{font-size:1.05rem;line-height:1.6;color:var(--muted);margin:0 0 20px;max-width:46ch}
+.felt-page .hero-note{border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);padding:14px 18px;min-width:210px;margin-bottom:20px;line-height:1.6}
+.felt-page .hero-note strong{font-size:.95rem}.felt-page .hero-note span{font-size:.78rem}
+.felt-page .safety{border-radius:var(--radius-sm);padding:12px 16px;font-size:.82rem;display:flex;gap:10px;align-items:flex-start}
+.felt-page .safety::before{content:"!";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn);font-weight:800;font-size:.75rem;margin-top:1px}
+/* Pasos como una cinta de píldoras numeradas */
+.felt-page .steps{counter-reset:s;display:flex;gap:8px;margin:26px 0 20px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:999px}
+.felt-page .steps li{counter-increment:s;flex:1;display:flex;align-items:center;justify-content:center;gap:9px;padding:10px 12px;border:0;border-radius:999px;font-size:.82rem;color:var(--faint);font-weight:600;transition:background .25s,color .25s;text-align:center}
+.felt-page .steps li::before{content:counter(s);display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;border:1px solid var(--line-strong);font-size:.72rem}
+.felt-page .steps [aria-current]{background:color-mix(in srgb,var(--primary) 14%,var(--surface));color:var(--primary);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary) 40%,transparent)}
+.felt-page .steps [aria-current]::before{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+/* Tarjetas en lugar de fieldset con leyenda sobre el borde */
+.felt-page fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:28px;box-shadow:var(--shadow);background:var(--surface)}
+.felt-page legend{float:left;width:100%;padding:0;margin:0 0 6px;font-size:1.4rem;font-weight:750;letter-spacing:-.02em}
+.felt-page legend+*{clear:both}
+.felt-page .section-intro{color:var(--muted);margin:0 0 24px}
+.felt-page .section-number{width:32px;height:32px;border-radius:50%;color:var(--primary);background:color-mix(in srgb,var(--primary) 10%,transparent);border-color:color-mix(in srgb,var(--primary) 30%,transparent)}
+.felt-page label{font-weight:600;color:var(--text)}
+.felt-page input:not([type=checkbox]),.felt-page select{border-radius:14px;padding:12px 14px;transition:border-color .18s,box-shadow .18s}
+.felt-page input:not([type=checkbox]):focus,.felt-page select:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 22%,transparent)}
+.felt-page .map-shell{border-radius:18px;border-color:var(--line-strong)}
+.felt-page .event-card{border-radius:var(--radius-sm);background:color-mix(in srgb,var(--primary) 6%,var(--surface))}
+.felt-page .magnitude{border-radius:14px;color:var(--primary)}
+/* Botones: píldoras, igual que el resto de portales */
+.felt-page form button,.felt-page #result button{border-radius:999px;padding:12px 24px;transition:transform .15s,box-shadow .2s,background .2s}
+.felt-page form button:not(.secondary):not(.text-button):hover,.felt-page #result button:hover{transform:translateY(-1px);box-shadow:0 10px 26px -10px var(--primary)}
+.felt-page button.secondary{border-radius:999px}
+.felt-page .actions{margin-top:26px}
+.felt-page #status{border-radius:var(--radius-sm);border-left-width:3px}
+.felt-page #result{border-radius:var(--radius);border-color:color-mix(in srgb,var(--primary) 40%,var(--line))}
+.felt-page .privacy-choice{border-top-color:var(--line)}
+.felt-page .felt-footer{padding-block:26px}
+.felt-page footer.site-footer{border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg-soft) 70%,transparent)}
+@media (max-width:680px){
+  .felt-page main{padding:22px 16px 56px}
+  .felt-page .hero{display:block}.felt-page .hero-note{margin:0 0 18px;min-width:0}
+  .felt-page .steps{border-radius:var(--radius-sm)}.felt-page .steps li{font-size:0;padding:8px}.felt-page .steps li::before{font-size:.72rem}
+  .felt-page .steps [aria-current]{font-size:.8rem}
+  .felt-page fieldset{padding:20px 16px}.felt-page legend{font-size:1.2rem}
+}
