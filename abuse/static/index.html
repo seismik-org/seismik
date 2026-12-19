@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="Reporta un abuso en Seismik. Un asistente te acompaña las 24 horas y una persona del equipo revisa cada caso.">
+<title>Reportar un abuso · Seismik</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta name="theme-color" content="#060a13" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="/style.css?v=20261219f">
+</head>
+<body>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="https://seismik.org/" aria-label="Seismik, inicio"><img class="brand-logo" src="/assets/seismik_logo.webp" width="32" height="32" alt="">SEISMIK</a>
+    <span class="tag">Reportes de abuso</span>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <h1>Reportar un abuso</h1>
+    <p class="lead">Cuéntanos qué pasó. Un asistente te acompaña las 24 horas y una persona del equipo revisa cada caso.</p>
+  </section>
+
+  <div class="layout">
+    <section class="panel chat" aria-label="Conversación con el asistente">
+      <div class="verified" id="verified" hidden><span aria-hidden="true">✔</span> Llegaste desde la app. El asistente sabe en qué chat ocurrió, sin ver tu nombre.</div>
+      <div id="log" role="log" aria-live="polite"></div>
+      <form id="form" class="composer" autocomplete="off">
+        <label for="msg" class="sr">Tu mensaje</label>
+        <textarea id="msg" rows="1" maxlength="1200" placeholder="Escribe aquí lo que ocurrió…" required></textarea>
+        <button id="send" class="send" type="submit" aria-label="Enviar mensaje" title="Enviar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
+      <details class="contact">
+        <summary>¿Quieres que soporte te contacte? (opcional)</summary>
+        <label for="contact">Correo o teléfono para seguimiento</label>
+        <input id="contact" maxlength="120" inputmode="email" placeholder="Déjalo vacío para reportar de forma anónima">
+        <p class="hint">Solo lo ve soporte. Nunca se comparte con la persona reportada.</p>
+      </details>
+      <div class="done" id="done" hidden>
+        <h2>Reporte enviado</h2>
+        <p>Guarda este código y esta clave para consultar el estado. No los mostraremos otra vez.</p>
+        <p class="code"><span id="case-id"></span> · <span id="case-secret"></span></p>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Tu reporte está protegido</h2>
+        <ul class="checks">
+          <li><strong>No revelamos quién reportó</strong> a la persona reportada ni a tu familia.</li>
+          <li>Puedes reportar <strong>sin dejar tus datos</strong>; recibes un código para ver el estado.</li>
+          <li>Si hay riesgo, el asistente revisa los mensajes y puede <strong>pausar temporalmente</strong> el chat o la cuenta de la otra persona (máximo 72 horas) hasta que soporte revise. No es una sanción definitiva y no afecta tus alertas.</li>
+          <li>Es un asistente automático: no da asesoría legal. En emergencias llama al <strong>123</strong>.</li>
+        </ul>
+      </section>
+      <section class="panel">
+        <h2>Consultar un reporte</h2>
+        <form id="lookup" class="lookup">
+          <input id="lk-id" placeholder="Código (AB-XXXXXX)" maxlength="9" required>
+          <input id="lk-secret" placeholder="Clave de seguimiento" maxlength="40" required>
+          <button type="submit" class="btn">Consultar</button>
+        </form>
+        <p id="lk-out" class="hint" role="status"></p>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<footer class="site-footer"><div class="container">© 2026 Seismik · GRUPO SEISMIK S.A.S. · <a href="https://seismik.org/terms-of-privacy/">Privacidad</a> · <a href="https://seismik.org/terms-of-service/">Términos</a> · <a href="https://pqrs.seismik.org/">PQRS</a> · support@seismik.org</div></footer>
+<script src="/app.js?v=20261219f"></script>
+</body>
+</html>

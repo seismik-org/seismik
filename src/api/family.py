@@ -10,14 +10,16 @@ alertas reales. La ubicación aproximada se redondea y los datos vencen solos.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
@@ -27,6 +29,7 @@ from api.accounts import (
     link_device,
     require_account_session,
     unlink_device,
+    account_suspension_key,
 )
 from api.dependencies import DevicePrincipal, get_redis, require_device_session
 
@@ -36,8 +39,6 @@ def _family_recovery_active() -> bool:
 
 
 async def require_family_available(account: AccountPrincipal = Depends(require_account_session)) -> None:
-    # This switch is stored in Cloud Run configuration, not in the Redis whose
-    # contents are being recovered. A restart must not silently reopen writes.
     if _family_recovery_active():
         raise HTTPException(503, "Family data recovery in progress", headers={"Retry-After": "60"})
 
@@ -46,9 +47,7 @@ router = APIRouter(prefix="/v1/family", tags=["family-safety"], dependencies=[De
 account_router = APIRouter(prefix="/v1/account", tags=["account"])
 
 _INVITE_TTL_SECONDS = 86_400
-_CIRCLE_TTL_SECONDS = 31_536_000  # 365 días sin actividad.
-# Pulsar «Estoy bien» dos veces seguidas no debe despertar dos veces a la
-# familia. Cambiar a «Necesito ayuda» sí avisa de inmediato.
+_CIRCLE_TTL_SECONDS = 31_536_000
 _NOTIFY_THROTTLE_SECONDS = 120
 _MESSAGE_TTL_SECONDS = 86_400
 
@@ -63,7 +62,6 @@ class CircleCreate(_StrictModel):
 
 
 class InviteCreate(_StrictModel):
-    # El código es intencionalmente de una sola invitación y expira en 24 h.
     display_name: str = Field(min_length=1, max_length=36)
 
 
@@ -117,11 +115,8 @@ async def set_automatic_location(
 class StatusReport(_StrictModel):
     status: Literal["safe", "need_help"]
     message: str | None = Field(default=None, max_length=140)
-    # Sismo que motivó el reporte, para que la familia sepa a qué responde.
     event_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     location: LocationPoint | None = None
-    # Tras un sismo la familia necesita saber dónde está cada quien durante
-    # horas, no minutos; por defecto se comparte 4 horas.
     share_minutes: int = Field(default=240, ge=15, le=720)
 
     @field_validator("message")
@@ -146,6 +141,31 @@ class FamilyMessageCreate(_StrictModel):
         return value.astimezone(timezone.utc)
 
 
+class MessageBlock(_StrictModel):
+    recipient_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+    blocked: StrictBool
+
+
+def _message_blocks_key(circle: str, member: str) -> str:
+    return f"seismik:family:message-blocks:{circle}:{member}"
+
+
+@router.post("/messages/block")
+async def block_family_messages(payload: MessageBlock, response: Response, redis: Redis = Depends(get_redis),
+                                account: AccountPrincipal = Depends(require_account_session)) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    circle = await _circle_for_account(redis, account.uid)
+    sender = _public_member_id(circle, account.uid)
+    await _message_recipient(redis, circle, sender, payload.recipient_id)
+    key = _message_blocks_key(circle, sender)
+    if payload.blocked:
+        await redis.sadd(key, payload.recipient_id)
+        await redis.expire(key, _CIRCLE_TTL_SECONDS)
+    else:
+        await redis.srem(key, payload.recipient_id)
+    return {"recipient_id": payload.recipient_id, "blocked": payload.blocked}
+
+
 async def _message_recipient(redis: Redis, circle: str, sender: str, recipient: str | None) -> str | None:
     if recipient is None:
         return None
@@ -168,12 +188,16 @@ def _message_index(circle: str, sender: str, recipient: str | None) -> str:
 @router.post("/messages")
 async def send_family_message(
     payload: FamilyMessageCreate,
+    request: Request,
     response: Response,
     redis: Redis = Depends(get_redis),
     account: AccountPrincipal = Depends(require_account_session),
 ) -> dict[str, object]:
     """Small text only, scoped to the current family. Accepted is not read."""
     response.headers["Cache-Control"] = "no-store"
+    if await redis.exists(_suspension_key(account.uid)):
+        # Texto neutro a propósito: nunca revela quién reportó ni por qué.
+        raise HTTPException(403, "chat_suspended")
     circle = await _circle_for_account(redis, account.uid)
     if circle != payload.circle_id or not await redis.sismember(family_members_key(circle), account.uid):
         raise HTTPException(403, "Family membership changed; message was not sent")
@@ -190,10 +214,14 @@ async def send_family_message(
     group_index = _message_index(circle, sender, None)
     private_budget = f"seismik:family:private-message-budget:{circle}"
     members_key = family_members_key(circle)
+    block_keys = [_message_blocks_key(circle, sender), _message_blocks_key(circle, payload.recipient_id)] if payload.recipient_id else []
     for _attempt in range(3):
         try:
             async with redis.pipeline(transaction=True) as pipe:
-                await pipe.watch(key, index_key, group_index, private_budget, members_key)
+                await pipe.watch(key, index_key, group_index, private_budget, members_key, *block_keys)
+                if payload.recipient_id and (await pipe.sismember(block_keys[0], payload.recipient_id)
+                                            or await pipe.sismember(block_keys[1], sender)):
+                    raise HTTPException(403, "Los mensajes privados están bloqueados para esta conversación")
                 if not await pipe.sismember(members_key, account.uid) or (
                     recipient_uid is not None and not await pipe.sismember(members_key, recipient_uid)
                 ):
@@ -236,10 +264,51 @@ async def send_family_message(
                     pipe.zremrangebyscore(private_budget, "-inf", now.timestamp() - _MESSAGE_TTL_SECONDS)
                     pipe.expire(private_budget, _MESSAGE_TTL_SECONDS)
                 await pipe.execute()
+                await _enqueue_message_notification(
+                    redis, request, circle, account.uid, recipient_uid, sender,
+                    str(report["display_name"]), payload.message_id,
+                )
                 return {"message_id": payload.message_id, "accepted_at": now.isoformat(), "duplicate": False}
         except WatchError:
             continue
     raise HTTPException(503, "Retry with the same message identifier")
+
+
+async def _enqueue_message_notification(
+    redis: Redis, request: Request, circle: str, sender_uid: str, recipient_uid: str | None,
+    sender_public_id: str, display_name: str, message_id: str,
+) -> None:
+    """Avisa de un mensaje nuevo sin incluir su texto.
+
+    El texto no viaja por FCM/APNs: el teléfono lo lee de la API al abrir el chat.
+    Un fallo aquí nunca debe impedir que el mensaje quede guardado.
+    """
+    try:
+        settings = request.app.state.settings
+        # Una ráfaga de mensajes del mismo remitente al mismo chat genera un solo aviso.
+        scope = recipient_uid or "group"
+        if not await redis.set(f"seismik:family:message-notify:{circle}:{sender_uid}:{scope}", "1", nx=True, ex=30):
+            return
+        event = {
+            "type": "family_message",
+            "event_id": f"family-message-{message_id}",
+            "thread_id": f"family-chat-{sender_public_id if recipient_uid else 'group'}",
+            "circle_id": circle,
+            "member_id": sender_uid,
+            "display_name": display_name,
+            "private": recipient_uid is not None,
+            "sender_public_id": sender_public_id,
+        }
+        if recipient_uid is not None:
+            event["recipient_member_id"] = recipient_uid
+        await redis.xadd(
+            getattr(settings, "family_notification_stream"),
+            {"payload": json.dumps(event, ensure_ascii=False, separators=(",", ":"))},
+            maxlen=getattr(settings, "stream_maxlen"),
+            approximate=True,
+        )
+    except Exception:  # noqa: BLE001 - best effort; el mensaje ya se guardó.
+        return
 
 
 @router.get("/messages")
@@ -263,9 +332,12 @@ async def get_family_messages(
     values = await redis.mget(keys) if keys else []
     sender = _public_member_id(circle, account.uid)
     messages = []
+    blocked = await redis.smembers(_message_blocks_key(circle, sender))
     for raw in reversed(values):
         if raw:
             message = json.loads(raw)
+            if message.get("sender_id") in blocked:
+                continue
             if recipient_id is None:
                 if message.get("recipient_id") is not None:
                     continue
@@ -273,7 +345,8 @@ async def get_family_messages(
                 continue
             message["is_you"] = message["sender_id"] == sender
             messages.append(message)
-    return {"circle_id": circle, "recipient_id": recipient_id, "messages": messages, "retention_hours": 24}
+    return {"circle_id": circle, "recipient_id": recipient_id, "messages": messages, "retention_hours": 24,
+            "blocked_member_ids": sorted(blocked)}
 
 
 def _circle_key(circle_id: str) -> str:
@@ -307,8 +380,6 @@ def _legacy_device_circle_key(device_id: str) -> str:
 
 
 def _public_member_id(circle_id: str, member_id: str) -> str:
-    # La app necesita un identificador estable por integrante, pero no el
-    # identificador de la cuenta en Google ni el del teléfono.
     return hashlib.sha256(f"{circle_id}:{member_id}".encode()).hexdigest()[:16]
 
 
@@ -330,8 +401,6 @@ async def _store_location(
     redis: Redis, circle_id: str, member_id: str, point: LocationPoint, minutes: int
 ) -> dict[str, object]:
     latitude, longitude = point.latitude, point.longitude
-    # La precisión aproximada se degrada en el servidor; nunca se conserva la
-    # coordenada exacta para poder reconstruirla después.
     if point.precision == "approximate":
         latitude, longitude = round(latitude, 2), round(longitude, 2)
     now = datetime.now(timezone.utc)
@@ -432,6 +501,10 @@ async def share_location(
     redis: Redis = Depends(get_redis),
     account: AccountPrincipal = Depends(require_account_session),
 ) -> dict[str, object]:
+    from api.parental_authorizations import check_account_purpose
+
+    if payload.precision == "precise":
+        await check_account_purpose(redis, account.uid, "precise_location")
     circle_id = await _circle_for_account(redis, account.uid)
     await _store_location(redis, circle_id, account.uid, payload, payload.share_minutes)
     await _touch_circle(redis, circle_id)
@@ -444,7 +517,6 @@ async def stop_sharing_location(
     account: AccountPrincipal = Depends(require_account_session),
 ) -> None:
     circle_id = await _circle_for_account(redis, account.uid)
-    # Revocation also stops later automatic publications.
     await redis.delete(_location_key(circle_id, account.uid), automatic_location_key(account.uid))
 
 
@@ -456,6 +528,11 @@ async def report_status(
     account: AccountPrincipal = Depends(require_account_session),
 ) -> dict[str, object]:
     """«Estoy bien» o «Necesito ayuda», con la ubicación si la persona la da."""
+
+    from api.parental_authorizations import check_account_purpose
+
+    if payload.location is not None and payload.location.precision == "precise":
+        await check_account_purpose(redis, account.uid, "precise_location")
 
     settings = request.app.state.settings
     circle_id = await _circle_for_account(redis, account.uid)
@@ -504,8 +581,6 @@ async def _enqueue_status_notification(
         "event_id": f"family-{secrets.token_urlsafe(12)}",
         "thread_id": "family",
         "circle_id": circle_id,
-        # Sólo lo usa el dispatcher para no avisar al propio autor; nunca llega
-        # a los teléfonos (ver `notification_content`).
         "member_id": account.uid,
         "display_name": display_name,
         "status": report["status"],
@@ -540,8 +615,6 @@ async def get_circle(
         report = json.loads(raw_status) if raw_status else None
         if location and location.get("source") == "automatic_alert":
             if not report or report.get("event_id") != location.get("related_event_id"):
-                # A newer explicit check-in still wins, including when the user
-                # selected the official catalog ID instead of the candidate ID.
                 try:
                     newer = report is not None and datetime.fromisoformat(report["reported_at"]) >= datetime.fromisoformat(location["shared_at"])
                 except (KeyError, ValueError, TypeError):
@@ -644,3 +717,194 @@ async def unlink_current_device(
     """Al cerrar sesión el teléfono deja de recibir los avisos familiares."""
 
     await unlink_device(redis, account.uid, device.device_id)
+
+
+# --- Reportes de abuso: sesión firmada desde la app y suspensión cautelar -------------------------
+#
+# La suspensión sólo apaga el envío de mensajes del chat familiar de la cuenta reportada. Nunca toca
+# las alertas sísmicas, el estado «estoy bien / necesito ayuda» ni la ubicación familiar. Vence sola.
+
+_ABUSE_TOKEN_TTL_SECONDS = 900
+_SUSPENSION_MAX_HOURS = 72
+_REPORTER_PROTECTION_SECONDS = 30 * 86_400
+_SUSPENSIONS_PER_REPORTER_PER_DAY = 3
+
+
+def _abuse_secret() -> bytes:
+    return os.getenv("SEISMIK_ABUSE_INTERNAL_SECRET", "").strip().encode()
+
+
+def _suspension_key(uid: str) -> str:
+    return f"seismik:family:chat-suspended:{uid}"
+
+
+def _reporter_key(uid: str) -> str:
+    return f"seismik:family:abuse-reporter:{uid}"
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def sign_abuse_token(claims: dict[str, Any], secret: bytes) -> str:
+    body = _b64(json.dumps(claims, separators=(",", ":"), sort_keys=True).encode())
+    return f"{body}.{_b64(hmac.new(secret, body.encode(), hashlib.sha256).digest())}"
+
+
+class AbuseSessionRequest(_StrictModel):
+    target_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
+
+
+@router.post("/abuse/session")
+async def abuse_session(
+    payload: AbuseSessionRequest,
+    response: Response,
+    redis: Redis = Depends(get_redis),
+    account: AccountPrincipal = Depends(require_account_session),
+) -> dict[str, str]:
+    """Enlace de corta vida a abuse.seismik.org que prueba quién reporta sin darle su nombre al sitio."""
+    response.headers["Cache-Control"] = "no-store"
+    secret = _abuse_secret()
+    if not secret:
+        raise HTTPException(503, "Abuse reporting is not configured")
+    circle = await _circle_for_account(redis, account.uid)
+    reporter = _public_member_id(circle, account.uid)
+    if payload.target_id is not None:
+        if payload.target_id == reporter:
+            raise HTTPException(422, "Choose another family member")
+        await _message_recipient(redis, circle, reporter, payload.target_id)
+    # Quien reporta queda protegido de una suspensión automática de respuesta.
+    await redis.set(_reporter_key(account.uid), "1", ex=_REPORTER_PROTECTION_SECONDS)
+    claims = {
+        "v": 1, "rid": reporter, "cid": circle, "tid": payload.target_id,
+        "exp": int(datetime.now(timezone.utc).timestamp()) + _ABUSE_TOKEN_TTL_SECONDS,
+        "jti": secrets.token_urlsafe(9),
+    }
+    return {"url": f"https://abuse.seismik.org/#t={sign_abuse_token(claims, secret)}"}
+
+
+def _require_abuse_service(provided: str | None) -> None:
+    secret = _abuse_secret()
+    if not secret:
+        raise HTTPException(503, "Abuse reporting is not configured")
+    if not provided or not hmac.compare_digest(provided.encode(), secret):
+        raise HTTPException(403, "Not allowed")
+
+
+class AbuseSuspend(_StrictModel):
+    circle_id: str = Field(min_length=12, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    reporter_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+    target_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+    case_id: str = Field(min_length=6, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    hours: int = Field(default=_SUSPENSION_MAX_HOURS, ge=1, le=_SUSPENSION_MAX_HOURS)
+    scope: Literal["chat", "account"] = "chat"
+
+
+class AbuseEvidenceRequest(_StrictModel):
+    circle_id: str = Field(min_length=12, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    reporter_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+    target_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+
+
+_EVIDENCE_MAX_MESSAGES = 40
+
+
+@account_router.post("/internal/abuse/evidence")
+async def abuse_evidence(
+    payload: AbuseEvidenceRequest,
+    redis: Redis = Depends(get_redis),
+    x_abuse_internal: str | None = Header(default=None),
+) -> dict[str, object]:
+    """Lo que la persona reportante ya puede ver: mensajes del grupo y del privado entre ambas (últimas 24 h).
+
+    Nunca devuelve los chats privados de la persona reportada con terceros.
+    """
+    _require_abuse_service(x_abuse_internal)
+    members = cast(set[str], await redis.smembers(family_members_key(payload.circle_id)))
+    by_public = {_public_member_id(payload.circle_id, uid): uid for uid in members}
+    reporter_uid = by_public.get(payload.reporter_id)
+    target_uid = by_public.get(payload.target_id)
+    if reporter_uid is None or target_uid is None or reporter_uid == target_uid:
+        return {"available": False, "messages": []}
+    now = datetime.now(timezone.utc).timestamp()
+    scopes = (
+        ("grupo", payload.target_id, None),
+        ("privado", payload.target_id, payload.reporter_id),
+        ("privado", payload.reporter_id, payload.target_id),
+    )
+    found: list[dict[str, str]] = []
+    for label, sender, recipient in scopes:
+        keys = cast(list[str], await redis.zrevrangebyscore(
+            _message_index(payload.circle_id, sender, recipient), now, now - _MESSAGE_TTL_SECONDS, start=0, num=_EVIDENCE_MAX_MESSAGES))
+        for raw in (await redis.mget(keys) if keys else []):
+            if not raw:
+                continue
+            message = json.loads(raw)
+            if recipient is None and message.get("recipient_id") is not None:
+                continue
+            if recipient is not None and {message.get("sender_id"), message.get("recipient_id")} != {payload.target_id, payload.reporter_id}:
+                continue
+            found.append({
+                "canal": label,
+                "autor": "reportado" if message.get("sender_id") == payload.target_id else "reportante",
+                "hora": str(message.get("accepted_at", ""))[:19],
+                "texto": str(message.get("text", ""))[:500],
+            })
+    found.sort(key=lambda m: m["hora"])
+    history = await redis.get(f"seismik:family:abuse-history:{target_uid}")
+    return {
+        "available": True, "messages": found[-_EVIDENCE_MAX_MESSAGES:],
+        "previous_suspensions": int(history or 0),
+        "target_is_recent_reporter": bool(await redis.exists(_reporter_key(target_uid))),
+    }
+
+
+@account_router.post("/internal/abuse/suspend")
+async def abuse_suspend(
+    payload: AbuseSuspend,
+    redis: Redis = Depends(get_redis),
+    x_abuse_internal: str | None = Header(default=None),
+) -> dict[str, object]:
+    _require_abuse_service(x_abuse_internal)
+    members = cast(set[str], await redis.smembers(family_members_key(payload.circle_id)))
+    by_public = {_public_member_id(payload.circle_id, uid): uid for uid in members}
+    reporter_uid = by_public.get(payload.reporter_id)
+    target_uid = by_public.get(payload.target_id)
+    if reporter_uid is None or target_uid is None or reporter_uid == target_uid:
+        return {"suspended": False, "reason": "not_in_same_circle"}
+    if await redis.exists(_reporter_key(target_uid)):
+        return {"suspended": False, "reason": "target_is_recent_reporter"}
+    day = int(datetime.now(timezone.utc).timestamp()) // 86_400
+    quota_key = f"seismik:family:abuse-suspend-quota:{reporter_uid}:{day}"
+    used = await redis.incr(quota_key)
+    await redis.expire(quota_key, 172_800)
+    if used > _SUSPENSIONS_PER_REPORTER_PER_DAY:
+        return {"suspended": False, "reason": "reporter_quota"}
+    until = datetime.now(timezone.utc) + timedelta(hours=payload.hours)
+    seconds = payload.hours * 3600
+    marker = json.dumps({"case_id": payload.case_id, "until": until.isoformat()})
+    await redis.set(_suspension_key(target_uid), marker, ex=seconds)
+    if payload.scope == "account":
+        await redis.set(account_suspension_key(target_uid), marker, ex=seconds)
+    await redis.set(f"seismik:family:abuse-case:{payload.case_id}", target_uid, ex=seconds + 86_400)
+    await redis.incr(f"seismik:family:abuse-history:{target_uid}")
+    await redis.expire(f"seismik:family:abuse-history:{target_uid}", 180 * 86_400)
+    return {"suspended": True, "until": until.isoformat(), "scope": payload.scope}
+
+
+class AbuseLift(_StrictModel):
+    case_id: str = Field(min_length=6, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@account_router.post("/internal/abuse/lift")
+async def abuse_lift(
+    payload: AbuseLift,
+    redis: Redis = Depends(get_redis),
+    x_abuse_internal: str | None = Header(default=None),
+) -> dict[str, bool]:
+    _require_abuse_service(x_abuse_internal)
+    target_uid = await redis.get(f"seismik:family:abuse-case:{payload.case_id}")
+    if not target_uid:
+        return {"lifted": False}
+    await redis.delete(_suspension_key(target_uid), account_suspension_key(target_uid), f"seismik:family:abuse-case:{payload.case_id}")
+    return {"lifted": True}
