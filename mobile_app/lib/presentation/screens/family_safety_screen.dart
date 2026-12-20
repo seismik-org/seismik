@@ -12,7 +12,6 @@ import '../../core/platform.dart';
 import '../../services/app_links.dart';
 import '../../state/family_state.dart';
 import '../widgets/adaptive.dart';
-import '../widgets/material_loader.dart';
 import 'family_chats_screen.dart';
 
 /// Búsqueda de familiares.
@@ -32,7 +31,7 @@ class FamilySafetyScreen extends StatelessWidget {
     if (family.account == null) {
       body = _SignInPrompt(family: family);
     } else if (circle == null && family.loading) {
-      body = const Center(child: AdaptiveSpinner());
+      body = const Center(child: CircularProgressIndicator());
     } else if (circle == null && family.error != null) {
       body = ListView(
         padding: const EdgeInsets.all(24),
@@ -145,7 +144,7 @@ class _SignInPrompt extends StatelessWidget {
           icon: family.signingIn
               ? const SizedBox.square(
                   dimension: 18,
-                  child: MaterialLoader(size: 18, strokeWidth: 2),
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.login_rounded),
           label: Text(

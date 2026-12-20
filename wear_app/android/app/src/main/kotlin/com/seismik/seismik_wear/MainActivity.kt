@@ -3,6 +3,8 @@ package com.seismik.seismik_wear
 import android.content.ComponentName
 import android.net.Uri
 import android.view.InputDevice
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.wear.tiles.TileService
@@ -52,6 +54,11 @@ class MainActivity : FlutterActivity() {
     private fun configureAccountChannel(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ACCOUNT_CHANNEL)
             .setMethodCallHandler { call, result ->
+                if (call.method == "crownTick" || call.method == "crownLimit") {
+                    playCrownHaptic(limit = call.method == "crownLimit")
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 if (call.method == "refreshSurfaces") {
                     refreshSurfaces()
                     result.success(null)
@@ -120,6 +127,20 @@ class MainActivity : FlutterActivity() {
             }
         }
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun playCrownHaptic(limit: Boolean) {
+        val view = window.decorView
+        val constant = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                if (limit) HapticFeedbackConstants.ROTARY_SCROLL_LIMIT
+                else HapticFeedbackConstants.ROTARY_SCROLL_TICK
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                if (limit) HapticFeedbackConstants.GESTURE_END
+                else HapticFeedbackConstants.CLOCK_TICK
+            else -> HapticFeedbackConstants.CLOCK_TICK
+        }
+        view.performHapticFeedback(constant)
     }
 
     private companion object {

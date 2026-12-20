@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:seismik_wear/rotary.dart';
 
@@ -104,5 +105,79 @@ void main() {
 
     expect(encima.position.pixels, 80, reason: 'la de encima sí se mueve');
     expect(scroll.position.pixels, 0, reason: 'la de atrás no');
+  });
+
+  testWidgets('la corona vibra al avanzar y al llegar al final', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(426, 426);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final List<String> calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('seismik/wear'),
+      (MethodCall call) async {
+        calls.add(call.method);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('seismik/wear'),
+        null,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: list(controller: scroll, key: const Key('vibra')),
+      ),
+    );
+
+    crown.add(10.0);
+    await tester.pump();
+    expect(calls, isEmpty);
+
+    crown.add(30.0);
+    await tester.pump();
+    expect(calls, <String>['crownTick']);
+
+    crown.add(100000.0);
+    await tester.pump();
+    crown.add(100000.0);
+    await tester.pump();
+    crown.add(100000.0);
+    await tester.pump();
+    expect(calls.where((String c) => c == 'crownLimit').length, 1);
+  });
+
+  testWidgets('el indicador aparece al girar y se oculta solo', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(426, 426);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: list(controller: scroll, key: const Key('indicador')),
+      ),
+    );
+
+    double opacity() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.byKey(const Key('indicador-corona')),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+
+    expect(opacity(), 0);
+    crown.add(50.0);
+    await tester.pump();
+    expect(opacity(), 1);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(opacity(), 0);
   });
 }
