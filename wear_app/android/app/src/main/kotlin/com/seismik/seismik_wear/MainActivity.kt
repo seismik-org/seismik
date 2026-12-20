@@ -132,9 +132,8 @@ class MainActivity : FlutterActivity() {
     private fun playCrownHaptic(limit: Boolean) {
         val view = window.decorView
         val constant = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                if (limit) HapticFeedbackConstants.ROTARY_SCROLL_LIMIT
-                else HapticFeedbackConstants.ROTARY_SCROLL_TICK
+            Build.VERSION.SDK_INT >= 34 ->
+                if (limit) ROTARY_SCROLL_LIMIT else ROTARY_SCROLL_TICK
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
                 if (limit) HapticFeedbackConstants.GESTURE_END
                 else HapticFeedbackConstants.CLOCK_TICK
@@ -144,6 +143,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
+        const val ROTARY_SCROLL_TICK = 18
+        const val ROTARY_SCROLL_LIMIT = 20
         const val ROTARY_CHANNEL = "seismik/rotary"
         const val ACCOUNT_CHANNEL = "seismik/wear"
         const val ACCOUNT_PATH = "/seismik/account"
