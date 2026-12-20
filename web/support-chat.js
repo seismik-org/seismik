@@ -188,7 +188,7 @@
         turns.push({ role: 'model', text: reply });
         save(turns);
         bubble('model', reply);
-        if (r.data.needs_human) handoff();
+        if (r.data.needs_human && !r.data.case_id) handoff();
       }).catch(function () {
         wait.remove();
         bubble('model', 'No pude conectarme. Revisa tu conexión o escribe a support@seismik.org.');
