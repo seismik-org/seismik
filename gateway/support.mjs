@@ -1,6 +1,10 @@
 const ORIGIN = "https://seismik-support-izkzxyaukq-ue.a.run.app";
 const ALLOWED_ORIGINS = new Set(["https://seismik.org", "https://www.seismik.org"]);
-const ROUTES = new Map([["/v1/support/chat", ["POST", "OPTIONS"]]]);
+const ROUTES = new Map([
+  ["/v1/support/chat", ["POST", "OPTIONS"]],
+  ["/v1/support/verify/start", ["POST", "OPTIONS"]],
+  ["/v1/support/verify/confirm", ["POST", "OPTIONS"]],
+]);
 
 function cors(headers, origin) {
   if (!ALLOWED_ORIGINS.has(origin)) return headers;

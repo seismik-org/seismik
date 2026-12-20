@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Panel de soporte · Seismik</title>
+<link rel="stylesheet" href="static/panel.css?v=1">
+<script src="static/panel.js?v=1" defer></script>
+</head>
+<body>
+<header class="top">
+  <strong>Soporte Seismik</strong>
+  <span id="actor" class="muted"></span>
+  <nav>
+    <button type="button" data-view="cases" class="tab on">Casos</button>
+    <button type="button" data-view="tools" class="tab">Cuentas</button>
+    <button type="button" data-view="audit" class="tab">Auditoría</button>
+  </nav>
+</header>
+<main>
+  <section id="view-cases" class="view">
+    <aside class="list">
+      <div class="filters" id="filters"></div>
+      <div id="case-list"></div>
+    </aside>
+    <article class="detail" id="detail"><p class="muted">Elige un caso de la lista.</p></article>
+  </section>
+  <section id="view-tools" class="view hidden">
+    <div class="card wide">
+      <h2>Herramientas de cuenta</h2>
+      <p class="muted">Úsalas solo cuando hayas verificado a la persona. Cada acción queda en la auditoría.</p>
+      <form id="tools-form" class="row">
+        <input id="tools-email" type="email" placeholder="correo de la cuenta" autocomplete="off" required>
+        <button type="submit" class="btn">Consultar</button>
+      </form>
+      <div class="row wrap" id="tools-actions">
+        <button type="button" class="btn ghost" data-act="close-sessions">Cerrar sesiones</button>
+        <button type="button" class="btn ghost" data-act="unlink-devices">Desvincular dispositivos</button>
+        <button type="button" class="btn warn" data-act="lift-suspension">Levantar suspensión</button>
+      </div>
+      <pre id="tools-out" class="out"></pre>
+    </div>
+  </section>
+  <section id="view-audit" class="view hidden">
+    <div class="card wide">
+      <h2>Auditoría reciente</h2>
+      <div id="audit-list"></div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast hidden"></div>
+</body>
+</html>

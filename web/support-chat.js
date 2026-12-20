@@ -3,7 +3,9 @@
   if (window.__skSupport) return;
   window.__skSupport = true;
 
-  var ENDPOINT = 'https://api.seismik.org/v1/support/chat';
+  var BASE = 'https://api.seismik.org/v1/support';
+  var ENDPOINT = BASE + '/chat';
+  var TOKEN_STORE = 'sk-support-token';
   var STORE = 'sk-support-chat';
   var GREETING = 'Hola, soy el asistente de Seismik. ¿En qué te puedo ayudar?';
   var SUGGESTIONS = [
@@ -28,6 +30,33 @@
       var data = JSON.parse(store.getItem(STORE) || '[]');
       return Array.isArray(data) ? data.filter(function (t) { return t && (t.role === 'user' || t.role === 'model') && typeof t.text === 'string'; }) : [];
     } catch (_) { return []; }
+  }
+
+  function loadToken() {
+    if (!store) return null;
+    try {
+      var data = JSON.parse(store.getItem(TOKEN_STORE) || 'null');
+      return data && data.token && data.exp > Date.now() ? data.token : null;
+    } catch (_) { return null; }
+  }
+
+  function saveToken(token, seconds) {
+    if (!store) return;
+    try {
+      if (token) store.setItem(TOKEN_STORE, JSON.stringify({ token: token, exp: Date.now() + seconds * 1000 - 15000 }));
+      else store.removeItem(TOKEN_STORE);
+    } catch (_) {}
+  }
+
+  function post(path, body) {
+    return fetch(BASE + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'omit'
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
+    });
   }
 
   function save(turns) {
@@ -106,6 +135,63 @@
       scroll();
     }
 
+    function verifyCard() {
+      var card = el('div', 'sk-chat-verify');
+      card.appendChild(el('strong', null, 'Verifica tu cuenta'));
+      card.appendChild(el('p', null, 'Te enviaremos un código de un solo uso al correo de tu cuenta de Seismik.'));
+      var email = el('input', 'sk-chat-field');
+      email.type = 'email';
+      email.placeholder = 'Correo de tu cuenta';
+      email.autocomplete = 'email';
+      email.maxLength = 254;
+      var sendBtn = el('button', 'sk-chat-action', 'Enviar código');
+      sendBtn.type = 'button';
+      var code = el('input', 'sk-chat-field');
+      code.type = 'text';
+      code.inputMode = 'numeric';
+      code.placeholder = 'Código de 6 dígitos';
+      code.maxLength = 6;
+      code.autocomplete = 'one-time-code';
+      code.hidden = true;
+      var confirmBtn = el('button', 'sk-chat-action', 'Verificar');
+      confirmBtn.type = 'button';
+      confirmBtn.hidden = true;
+      var msg = el('p', 'sk-chat-verify-msg');
+      card.appendChild(email);
+      card.appendChild(sendBtn);
+      card.appendChild(code);
+      card.appendChild(confirmBtn);
+      card.appendChild(msg);
+      sendBtn.addEventListener('click', function () {
+        var value = email.value.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(value)) { msg.textContent = 'Escribe un correo válido.'; return; }
+        sendBtn.disabled = true;
+        msg.textContent = 'Enviando…';
+        post('/verify/start', { email: value }).then(function (r) {
+          sendBtn.disabled = false;
+          if (!r.ok) { msg.textContent = r.data && r.data.detail ? r.data.detail : 'No pudimos enviar el código ahora.'; return; }
+          msg.textContent = 'Si el correo tiene una cuenta, te llegó un código. Vence en 10 minutos.';
+          code.hidden = false;
+          confirmBtn.hidden = false;
+          code.focus();
+        }).catch(function () { sendBtn.disabled = false; msg.textContent = 'No pudimos conectar. Intenta de nuevo.'; });
+      });
+      confirmBtn.addEventListener('click', function () {
+        var value = email.value.trim().toLowerCase();
+        if (!/^[0-9]{6}$/.test(code.value.trim())) { msg.textContent = 'El código tiene 6 dígitos.'; return; }
+        confirmBtn.disabled = true;
+        post('/verify/confirm', { email: value, code: code.value.trim() }).then(function (r) {
+          confirmBtn.disabled = false;
+          if (!r.ok) { msg.textContent = r.data && r.data.detail ? r.data.detail : 'Código incorrecto o vencido.'; return; }
+          saveToken(r.data.token, r.data.expires_in || 1800);
+          card.remove();
+          bubble('model', 'Listo, verifiqué tu cuenta. Dime qué necesitas hacer.');
+        }).catch(function () { confirmBtn.disabled = false; msg.textContent = 'No pudimos conectar. Intenta de nuevo.'; });
+      });
+      log.appendChild(card);
+      scroll();
+    }
+
     function typing() {
       var row = el('div', 'sk-chat-row sk-chat-bot sk-chat-typing');
       var body = el('div', 'sk-chat-bubble');
@@ -167,7 +253,7 @@
       fetch(ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ turns: payload() }),
+        body: JSON.stringify({ turns: payload(), token: loadToken() || undefined }),
         credentials: 'omit',
         signal: controller ? controller.signal : undefined
       }).then(function (res) {
@@ -188,7 +274,9 @@
         turns.push({ role: 'model', text: reply });
         save(turns);
         bubble('model', reply);
-        if (r.data.needs_human && !r.data.case_id) handoff();
+        if (r.data.verified === false && loadToken()) saveToken(null, 0);
+        if (r.data.needs_verification) verifyCard();
+        if (r.data.needs_human && !r.data.case_id && !r.data.needs_verification) handoff();
       }).catch(function () {
         wait.remove();
         bubble('model', 'No pude conectarme. Revisa tu conexión o escribe a support@seismik.org.');
@@ -216,7 +304,7 @@
     return {
       root: root,
       focus: function () { input.focus(); },
-      reset: function () { turns = []; save(turns); render(); }
+      reset: function () { turns = []; save(turns); saveToken(null, 0); render(); }
     };
   }
 
