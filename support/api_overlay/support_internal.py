@@ -75,7 +75,25 @@ async def lookup(
     record, uid = resolved
     chat_key, account_key = _keys(uid)
     meta = record.user_metadata
+    sessions = 0
+    scanned = 0
+    async for key in redis.scan_iter(match=SESSION_PREFIX + "*", count=500):
+        scanned += 1
+        if scanned > SESSION_SCAN_LIMIT:
+            break
+        raw = await redis.get(key)
+        try:
+            if raw and str(json.loads(raw).get("uid") or "") == uid:
+                sessions += 1
+        except ValueError:
+            continue
+    chat_ttl = int(await redis.ttl(chat_key))
+    account_ttl = int(await redis.ttl(account_key))
     return {
+        "sessions": sessions,
+        "chat_suspension_seconds": max(chat_ttl, 0),
+        "account_suspension_seconds": max(account_ttl, 0),
+        "in_family_circle": bool(await redis.exists(f"seismik:family:account:{uid}")),
         "found": True,
         "disabled": bool(record.disabled),
         "email_verified": bool(record.email_verified),

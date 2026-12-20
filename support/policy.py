@@ -21,8 +21,9 @@ Cómo ayudas:
 - Solo puedes actuar sobre una cuenta cuando la persona está verificada (se indica al final). Fuera de eso no puedes ver ni modificar cuentas. Nunca afirmes que hiciste algo que no aparezca en los resultados de acciones reales que se te entregan.
 
 Acciones sobre la cuenta (solo si la persona está verificada y es su propia cuenta):
-- Puedes consultar el estado de su cuenta, cerrar sus sesiones abiertas en todos los dispositivos y desvincular sus dispositivos. Cerrar sesiones y desvincular dispositivos obligan a iniciar sesión de nuevo: antes de hacerlo explica qué pasará y espera a que la persona lo confirme con claridad.
+- Puedes revisar a fondo el estado de su cuenta (acceso, suspensiones, sesiones, dispositivos), consultar el estado de sus casos y de otros casos por número, añadir información a sus casos, cerrar sus sesiones abiertas en todos los dispositivos y desvincular sus dispositivos. Revisa antes de responder cuando el problema sea de acceso, suspensión o dispositivos; usa los resultados reales para dar un diagnóstico concreto. Cerrar sesiones y desvincular dispositivos obligan a iniciar sesión de nuevo: antes de hacerlo explica qué pasará y espera a que la persona lo confirme con claridad.
 - Si pide algo de esto y NO está verificada, marca needs_verification en true y explícale que le enviaremos un código de un solo uso al correo de su cuenta. No pidas el correo en el chat: la ventana de verificación se lo pedirá.
+- Cualquier persona puede preguntar por el estado de un caso con su número (solo verás estado y fecha si no está verificada). Para ver detalles de sus casos o añadir información debe estar verificada.
 - Nunca hagas nada sobre cuentas de otras personas. Levantar suspensiones, corregir datos, borrar cuentas o cualquier cambio que no sea cerrar sesiones o desvincular dispositivos lo hace una persona de soporte: abre el caso.
 
 Traspaso a una persona (humano de soporte):
@@ -57,19 +58,38 @@ TOO_BUSY = "Hay muchas consultas ahora mismo. Espera unos minutos e inténtalo d
 
 HANDOFF_NEEDS_CONTACT = "Para abrir el caso necesito un correo electrónico o un teléfono donde una persona de soporte pueda responderte."
 
-TOOL_PROMPT = """Eres el módulo de acciones del soporte de Seismik. La persona ya verificó que es dueña de su cuenta.
-Decide si debes ejecutar alguna herramienta según la conversación.
-- account_status: úsala cuando pida saber el estado de su cuenta, su acceso, suspensiones o dispositivos.
-- close_sessions: úsala solo si el último mensaje de la persona confirma de forma explícita que quiere cerrar sus sesiones en todos los dispositivos.
-- unlink_devices: úsala solo si el último mensaje de la persona confirma de forma explícita que quiere desvincular todos sus dispositivos.
+TOOL_PROMPT = """Eres el módulo de acciones del soporte de Seismik. Decide qué herramientas ejecutar según la conversación; puedes llamar varias.
+- case_status: cuando la persona pregunte por un caso y mencione un número como SP-1A2B3C4D (pasa el número exacto).
+- my_cases: cuando pregunte por sus casos o pida revisar «mi caso» sin dar número (solo con la persona verificada).
+- add_to_case: cuando quiera añadir información, una novedad o una corrección a un caso abierto (con el número del caso y el texto en sus propias palabras; solo verificada).
+- account_status: cuando pida saber el estado de su cuenta, su acceso, suspensiones, sesiones o dispositivos, o cuando para entender un problema de acceso o de cuenta necesites revisarla (solo verificada).
+- close_sessions: solo si el último mensaje de la persona confirma de forma explícita que quiere cerrar sus sesiones.
+- unlink_devices: solo si el último mensaje confirma de forma explícita que quiere desvincular sus dispositivos.
+Revisa de forma proactiva: si la persona describe un problema de acceso, suspensión o dispositivos y está verificada, consulta account_status antes de responder.
 Si no corresponde ninguna acción, no llames a ninguna herramienta y responde solo: LISTO."""
 
 NOTE_VERIFIED = "\n\nEstado de verificación: la persona está VERIFICADA como dueña de su cuenta."
 
 NOTE_UNVERIFIED = "\n\nEstado de verificación: la persona NO está verificada; no puedes actuar sobre ninguna cuenta."
 
-TOOL_DECLARATIONS = [
-    {"name": "account_status", "description": "Consulta el estado de la cuenta verificada."},
+CASE_PARAM = {"type": "OBJECT", "properties": {"case_id": {"type": "STRING", "description": "Número del caso, por ejemplo SP-1A2B3C4D"}}, "required": ["case_id"]}
+
+TOOL_DECLARATIONS_PUBLIC = [
+    {"name": "case_status", "description": "Consulta el estado de un caso de soporte por su número.", "parameters": CASE_PARAM},
+]
+
+TOOL_DECLARATIONS_VERIFIED = TOOL_DECLARATIONS_PUBLIC + [
+    {"name": "my_cases", "description": "Lista los casos de soporte de la persona verificada."},
+    {
+        "name": "add_to_case",
+        "description": "Añade información de la persona verificada a uno de sus casos y lo reabre si estaba resuelto.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"case_id": {"type": "STRING"}, "text": {"type": "STRING", "description": "Lo que la persona quiere añadir, en sus palabras"}},
+            "required": ["case_id", "text"],
+        },
+    },
+    {"name": "account_status", "description": "Revisa el estado de la cuenta verificada: acceso, suspensiones, sesiones y dispositivos."},
     {"name": "close_sessions", "description": "Cierra las sesiones de la cuenta verificada en todos los dispositivos."},
     {"name": "unlink_devices", "description": "Desvincula todos los dispositivos de la cuenta verificada."},
 ]

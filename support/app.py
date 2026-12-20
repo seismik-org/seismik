@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import httpx
+from google.cloud.firestore_v1.base_query import FieldFilter
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +32,8 @@ EMAIL_PATTERN = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,200}\.[^@\s]{2,24}$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9 ()-]{6,18}[0-9]$")
 AFFIRMATIVE = re.compile(r"^\s*(s[ií]|sí claro|claro|dale|ok(ay)?|adelante|procede|hazlo|h[aá]zlo|confirmo|confirmado|de acuerdo|por favor)\b", re.IGNORECASE)
 ASKED_CONFIRMATION = re.compile(r"confirm|¿.*(continu|proced|segur|quieres|deseas)", re.IGNORECASE)
+CASE_ID = re.compile(r"^SP-[A-F0-9]{8}$")
+STATUS_TEXT = {"open": "abierto", "in_progress": "en revisión", "resolved": "resuelto"}
 LOOKUP = "/v1/account/internal/support/lookup"
 CLOSE = "/v1/account/internal/support/close-sessions"
 UNLINK = "/v1/account/internal/support/unlink-devices"
@@ -119,22 +122,89 @@ def _describe_status(info: dict[str, Any]) -> str:
     if info.get("disabled"):
         states.append("deshabilitada")
     if info.get("account_suspended"):
-        states.append("suspendida por seguridad")
+        states.append(f"suspendida por seguridad (restan unas {round(info.get('account_suspension_seconds', 0) / 3600, 1)} h)")
     if info.get("chat_suspended"):
-        states.append("chat familiar suspendido")
+        states.append(f"chat familiar suspendido (restan unas {round(info.get('chat_suspension_seconds', 0) / 3600, 1)} h)")
     return (
         f"account_status: estado={', '.join(states) or 'activa'}; proveedores={', '.join(info.get('providers') or []) or 'ninguno'}; "
-        f"correo verificado={'sí' if info.get('email_verified') else 'no'}; dispositivos vinculados={info.get('devices', 0)}."
+        f"correo verificado={'sí' if info.get('email_verified') else 'no'}; sesiones abiertas={info.get('sessions', 0)}; "
+        f"dispositivos vinculados={info.get('devices', 0)}; en círculo familiar={'sí' if info.get('in_family_circle') else 'no'}."
     )
 
 
-async def run_tools(turns: list[dict[str, str]], email: str) -> list[str]:
+def _case_line(d: dict[str, Any], detail: bool) -> str:
+    base = f"{d['case_id']} estado={STATUS_TEXT.get(d.get('status', 'open'), d.get('status'))} creado={str(d.get('created_at', ''))[:10]}"
+    if not detail:
+        return base
+    replies = [r.get("text", "")[:400] for r in (d.get("replies") or [])[-2:]]
+    updates = len(d.get("user_updates") or [])
+    extra = f"; categoría={d.get('category')}; resumen={str(d.get('summary', ''))[:200]}; actualizaciones de la persona={updates}"
+    if replies:
+        extra += "; últimas respuestas de soporte=" + " | ".join(replies)
+    else:
+        extra += "; aún sin respuesta de soporte"
+    return base + extra
+
+
+def _owns(d: dict[str, Any], email: str | None) -> bool:
+    if not email:
+        return False
+    return email.lower() in {str(d.get("contact") or "").lower(), str(d.get("verified_email") or "").lower()}
+
+
+async def _case_tool(name: str, args: dict[str, Any], email: str | None) -> str:
+    case_id = str(args.get("case_id") or "").strip().upper()
+    if name == "my_cases":
+        found: dict[str, dict[str, Any]] = {}
+        for field in ("contact", "verified_email"):
+            query = common.db().collection("support_cases").where(filter=FieldFilter(field, "==", email)).limit(10)
+            async for snap in query.stream():
+                data = snap.to_dict()
+                found[data["case_id"]] = data
+        if not found:
+            return "my_cases: la persona no tiene casos registrados."
+        rows = sorted(found.values(), key=lambda d: d.get("created_at", ""), reverse=True)[:5]
+        return "my_cases:\n" + "\n".join("- " + _case_line(d, True) for d in rows)
+    if not CASE_ID.match(case_id):
+        return f"{name}: el número de caso no es válido; debe verse como SP-1A2B3C4D."
+    ref = common.db().collection("support_cases").document(case_id)
+    snap = await ref.get()
+    if not snap.exists:
+        return f"{name}: no existe un caso con el número {case_id}."
+    data = snap.to_dict()
+    owner = _owns(data, email)
+    if name == "case_status":
+        return "case_status: " + _case_line(data, owner)
+    if not owner:
+        return "add_to_case: ese caso no pertenece a la persona verificada."
+    text = str(args.get("text") or "").strip()[:1500]
+    if not text:
+        return "add_to_case: falta el texto que se quiere añadir."
+    from google.cloud import firestore
+
+    patch: dict[str, Any] = {"user_updates": firestore.ArrayUnion([{"at": common.now_iso(), "text": text}])}
+    if data.get("status") == "resolved":
+        patch["status"] = "open"
+    await ref.update(patch)
+    await common.send_mail(
+        common.SUPPORT_EMAIL, f"[Soporte] Novedad en {case_id}", f"La persona añadió información al caso {case_id}:\n\n{text}\n"
+    )
+    return f"add_to_case: hecho; se añadió la información al caso {case_id}" + (" y se reabrió." if data.get("status") == "resolved" else ".")
+
+
+CASE_MENTION = re.compile(r"SP-[A-F0-9]{8}", re.IGNORECASE)
+
+
+async def run_tools(turns: list[dict[str, str]], email: str | None) -> list[str]:
+    if not email and not any(CASE_MENTION.search(t["text"]) for t in turns):
+        return []
+    declarations = policy.TOOL_DECLARATIONS_VERIFIED if email else policy.TOOL_DECLARATIONS_PUBLIC
     body = {
         "systemInstruction": {"parts": [{"text": policy.TOOL_PROMPT}]},
         "contents": _contents(turns),
-        "tools": [{"functionDeclarations": policy.TOOL_DECLARATIONS}],
+        "tools": [{"functionDeclarations": declarations}],
         "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 200},
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 300},
     }
     try:
         data = await _generate(body)
@@ -142,28 +212,38 @@ async def run_tools(turns: list[dict[str, str]], email: str) -> list[str]:
     except Exception:
         LOGGER.exception("Fallo del módulo de acciones")
         return []
-    names: list[str] = []
+    allowed = {d["name"] for d in declarations}
+    calls: list[tuple[str, dict[str, Any]]] = []
     for part in parts:
         call = part.get("functionCall")
-        if call and call.get("name") in {"account_status", "close_sessions", "unlink_devices"} and call["name"] not in names:
-            names.append(call["name"])
+        if call and call.get("name") in allowed and call["name"] not in [c[0] for c in calls]:
+            calls.append((call["name"], dict(call.get("args") or {})))
     notes: list[str] = []
-    for name in names[:3]:
-        if name == "account_status":
-            result = await common.api_post(LOOKUP, {"email": email})
-            notes.append(_describe_status(result))
-        elif not _confirmed(turns):
-            result = {"blocked": "missing_confirmation"}
-            notes.append(f"{name}: NO se ejecutó porque falta la confirmación explícita de la persona. Explica qué pasará y pregunta si confirma.")
-        elif name == "close_sessions":
-            result = await common.api_post(CLOSE, {"email": email})
-            ok = bool(result.get("revoked"))
-            notes.append("close_sessions: " + (f"hecho; se cerraron las sesiones ({result.get('sessions_removed', 0)} locales)." if ok else "no se pudo completar."))
-        else:
-            result = await common.api_post(UNLINK, {"email": email})
-            ok = "unlinked" in result
-            notes.append("unlink_devices: " + (f"hecho; dispositivos desvinculados={result.get('unlinked', 0)}." if ok else "no se pudo completar."))
-        await common.audit("ai", name, email, result)
+    for name, args in calls[:4]:
+        result: dict[str, Any] = {"ok": True}
+        try:
+            if name in ("case_status", "my_cases", "add_to_case"):
+                notes.append(await _case_tool(name, args, email))
+            elif name == "account_status":
+                result = await common.api_post(LOOKUP, {"email": email})
+                notes.append(_describe_status(result))
+            elif not _confirmed(turns):
+                result = {"blocked": "missing_confirmation"}
+                notes.append(f"{name}: NO se ejecutó porque falta la confirmación explícita de la persona. Explica qué pasará y pregunta si confirma.")
+            elif name == "close_sessions":
+                result = await common.api_post(CLOSE, {"email": email})
+                ok = bool(result.get("revoked"))
+                notes.append("close_sessions: " + (f"hecho; se cerraron las sesiones ({result.get('sessions_removed', 0)} locales)." if ok else "no se pudo completar."))
+            else:
+                result = await common.api_post(UNLINK, {"email": email})
+                ok = "unlinked" in result
+                notes.append("unlink_devices: " + (f"hecho; dispositivos desvinculados={result.get('unlinked', 0)}." if ok else "no se pudo completar."))
+        except Exception:
+            LOGGER.exception("Fallo de la herramienta %s", name)
+            notes.append(f"{name}: no se pudo completar por un error.")
+            result = {"ok": False}
+        if email:
+            await common.audit("ai", name, email, result)
     return notes
 
 
@@ -196,6 +276,7 @@ async def _notify_case(case: dict[str, Any]) -> None:
 
 async def open_case(turns: list[dict[str, str]], data: dict[str, Any], contact: str, verified_email: str | None) -> str:
     case_id = "SP-" + secrets.token_hex(4).upper()
+    contact = contact.lower() if "@" in contact else contact
     category = str(data.get("category") or "otro")
     now = datetime.now(timezone.utc)
     case = {
@@ -284,7 +365,7 @@ async def chat(payload: ChatRequest, request: Request) -> JSONResponse:
     if turns[0]["role"] != "user" or turns[-1]["role"] != "user":
         raise HTTPException(422, "Conversación inválida")
     verified_email = common.read_token(payload.token)
-    tool_notes = await run_tools(turns, verified_email) if verified_email else []
+    tool_notes = await run_tools(turns, verified_email)
     try:
         data = await ask_model(turns, bool(verified_email), tool_notes)
     except Exception:

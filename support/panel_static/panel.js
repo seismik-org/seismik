@@ -130,6 +130,11 @@
     var email = /@/.test(c.contact || '') ? c.contact : (c.verified_email || '');
     if (email) accountTools(box, email); else box.appendChild(el('p', 'muted', 'El contacto no es un correo: usa la pestaña Cuentas con el correo de la cuenta.'));
 
+    if ((c.user_updates || []).length) {
+      box.appendChild(el('h3', null, 'Novedades de la persona'));
+      c.user_updates.forEach(function (n) { box.appendChild(el('div', 'note', fmt(n.at) + ': ' + n.text)); });
+    }
+
     box.appendChild(el('h3', null, 'Notas internas'));
     (c.notes || []).forEach(function (n) { box.appendChild(el('div', 'note', fmt(n.at) + ' · ' + n.by + ': ' + n.text)); });
     var note = el('textarea');
