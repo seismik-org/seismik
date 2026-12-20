@@ -1,0 +1,13 @@
+.support-hero{max-width:860px;padding-block:clamp(48px,8vw,96px) 32px}
+.support-hero h1{margin:0 0 18px;font-size:clamp(2.4rem,6vw,4.6rem);line-height:1;letter-spacing:-.05em}
+.support-layout{display:grid;grid-template-columns:1.6fr .8fr;gap:clamp(20px,4vw,48px);align-items:start;padding-bottom:clamp(64px,9vw,112px)}
+.support-side{display:grid;gap:12px}
+.support-side h2{margin:0 0 4px;font-size:1.05rem}
+.support-link{display:grid;gap:3px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);text-decoration:none;transition:border-color .2s,transform .2s,background .2s}
+.support-link:hover{border-color:color-mix(in srgb,var(--primary) 60%,var(--line));background:var(--surface-2);transform:translateY(-1px)}
+.support-link strong{font-size:.97rem}
+.support-link span{color:var(--muted);font-size:.86rem}
+.support-clear{font:inherit;font-size:.9rem;color:var(--primary);background:transparent;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);padding:11px 14px;cursor:pointer}
+.support-clear:hover{border-style:solid;border-color:var(--primary)}
+.support-note{margin:4px 0 0;color:var(--faint);font-size:.8rem;line-height:1.5}
+@media(max-width:900px){.support-layout{grid-template-columns:1fr}}
