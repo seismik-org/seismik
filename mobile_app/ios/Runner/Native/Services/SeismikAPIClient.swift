@@ -3,6 +3,7 @@ import CryptoKit
 import FirebaseAppCheck
 import FirebaseCore
 import AuthenticationServices
+import GoogleSignIn
 import UIKit
 
 public struct SeismikAccount: Codable, Equatable {
@@ -22,6 +23,9 @@ public final class SeismikOAuthSignIn: NSObject, ASWebAuthenticationPresentation
         provider: String,
         completion: @escaping (Result<SeismikAccount, Error>) -> Void
     ) {
+        if provider == "google", startWithGoogle(completion: completion) {
+            return
+        }
         // PKCE generado aquí: el servidor sólo canjea el código con este
         // verificador, así que otra app que declare `seismik://` no puede usarlo.
         let verifier = Self.makeVerifier()
@@ -70,6 +74,44 @@ public final class SeismikOAuthSignIn: NSObject, ASWebAuthenticationPresentation
         if !flow.start() {
             completion(.failure(SeismikAPIError.malformedResponse))
         }
+    }
+
+    private func startWithGoogle(
+        completion: @escaping (Result<SeismikAccount, Error>) -> Void
+    ) -> Bool {
+        guard Bundle.main.object(forInfoDictionaryKey: "GIDClientID") != nil,
+              let presenter = presentingViewController() else {
+            return false
+        }
+        GIDSignIn.sharedInstance.signIn(withPresenting: presenter) { result, error in
+            if let error {
+                let cancelled = (error as NSError).code == GIDSignInError.canceled.rawValue
+                completion(.failure(cancelled ? ASWebAuthenticationSessionError(.canceledLogin) : error))
+                return
+            }
+            guard let idToken = result?.user.idToken?.tokenString else {
+                completion(.failure(SeismikAPIError.malformedResponse))
+                return
+            }
+            Task { @MainActor in
+                do {
+                    let account = try await SeismikAPIClient.shared.signInWithGoogle(idToken: idToken)
+                    completion(.success(account))
+                } catch {
+                    completion(.failure(error))
+                }
+            }
+        }
+        return true
+    }
+
+    private func presentingViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var controller = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+        while let presented = controller?.presentedViewController {
+            controller = presented
+        }
+        return controller
     }
 
     /// Verificador PKCE de 64 caracteres base64url (RFC 7636).
@@ -781,6 +823,18 @@ public final class SeismikAPIClient {
         request.httpBody = try JSONSerialization.data(
             withJSONObject: ["code": code, "code_verifier": verifier]
         )
+        return try await storeAccountSession(from: request)
+    }
+
+    public func signInWithGoogle(idToken: String) async throws -> SeismikAccount {
+        var request = URLRequest(url: URL(string: "https://auth.seismik.org/v1/oauth/mobile/google")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["id_token": idToken])
+        return try await storeAccountSession(from: request)
+    }
+
+    private func storeAccountSession(from request: URLRequest) async throws -> SeismikAccount {
         let (data, response) = try await session.data(for: request)
         try assertSuccess(response, data: data)
         struct Exchange: Decodable {

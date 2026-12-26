@@ -932,6 +932,17 @@ class ApiClient {
   ///
   /// El verificador PKCE prueba que este teléfono empezó el inicio de sesión:
   /// si otra app interceptó `seismik://auth/callback`, el código no le sirve.
+  Future<SeismikAccount> signInWithGoogleIdToken(String idToken) async {
+    final http.Response response = await _http
+        .post(
+          Uri.parse('${SeismikConstants.authBaseUrl}/v1/oauth/mobile/google'),
+          headers: _jsonHeaders(),
+          body: jsonEncode(<String, String>{'id_token': idToken}),
+        )
+        .timeout(const Duration(seconds: 15));
+    return _storeAccountSession(response);
+  }
+
   Future<SeismikAccount> exchangeOAuthCode({
     required String code,
     required String verifier,
@@ -946,6 +957,10 @@ class ApiClient {
           }),
         )
         .timeout(const Duration(seconds: 10));
+    return _storeAccountSession(response);
+  }
+
+  Future<SeismikAccount> _storeAccountSession(http.Response response) async {
     final Map<String, dynamic> decoded = _decode(response);
     final String token = decoded['mobile_session_token']?.toString() ?? '';
     if (token.isEmpty) {

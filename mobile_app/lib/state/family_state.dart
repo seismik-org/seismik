@@ -9,6 +9,7 @@ import '../services/account_service.dart';
 import '../services/api_client.dart';
 import '../services/family_nickname_store.dart';
 import '../services/family_messages.dart';
+import '../services/google_native_sign_in.dart';
 import '../services/notification_service.dart';
 import 'seismik_state.dart';
 
@@ -18,8 +19,12 @@ import 'seismik_state.dart';
 /// comparte su ubicación con la familia durante unas horas y les llega como
 /// notificación. Sin cuenta no hay forma de saber quién es quién.
 class FamilyState extends ChangeNotifier {
-  FamilyState({required this.seismik, OAuthAuthorizer? authorizer})
-    : _authorizer = authorizer ?? OAuthBrowserFlow() {
+  FamilyState({
+    required this.seismik,
+    OAuthAuthorizer? authorizer,
+    GoogleIdentity? google,
+  }) : _authorizer = authorizer ?? OAuthBrowserFlow(),
+       _google = google ?? (authorizer == null ? GoogleNativeSignIn() : null) {
     seismik.registrations.addListener(_onDeviceRegistered);
     _notifications = seismik.notifications.familyUpdates.listen(
       _onFamilyNotification,
@@ -28,6 +33,7 @@ class FamilyState extends ChangeNotifier {
 
   final SeismikState seismik;
   final OAuthAuthorizer _authorizer;
+  final GoogleIdentity? _google;
   StreamSubscription<FamilyNotification>? _notifications;
   bool _disposed = false;
 
@@ -99,17 +105,8 @@ class FamilyState extends ChangeNotifier {
     error = null;
     _notify();
     try {
-      final PkcePair pkce = PkcePair.generate();
-      final Uri callback = await _authorizer.authorize(
-        provider: provider,
-        challenge: pkce.challenge,
-      );
-      final String code = callback.queryParameters['code'] ?? '';
-      if (code.isEmpty) throw const SignInCancelled();
-      account = await _api.exchangeOAuthCode(
-        code: code,
-        verifier: pkce.verifier,
-      );
+      account =
+          await _signInNatively(provider) ?? await _signInWithBrowser(provider);
       signingIn = false;
       _notify();
       // Se enlaza antes de leer el círculo: así el que este teléfono tenía
@@ -125,6 +122,29 @@ class FamilyState extends ChangeNotifier {
       signingIn = false;
       _notify();
     }
+  }
+
+  Future<SeismikAccount?> _signInNatively(String provider) async {
+    final GoogleIdentity? google = _google;
+    if (provider != 'google' || google == null) return null;
+    final String? idToken = await google.idToken();
+    if (idToken == null) return null;
+    try {
+      return await _api.signInWithGoogleIdToken(idToken);
+    } on SeismikApiException {
+      return null;
+    }
+  }
+
+  Future<SeismikAccount> _signInWithBrowser(String provider) async {
+    final PkcePair pkce = PkcePair.generate();
+    final Uri callback = await _authorizer.authorize(
+      provider: provider,
+      challenge: pkce.challenge,
+    );
+    final String code = callback.queryParameters['code'] ?? '';
+    if (code.isEmpty) throw const SignInCancelled();
+    return _api.exchangeOAuthCode(code: code, verifier: pkce.verifier);
   }
 
   Future<void> signOut() async {

@@ -32,11 +32,18 @@
         <string>comgooglemaps</string>
         <string>maps</string>
     </array>
+    <key>GIDClientID</key>
+    <string>331950364408-qkq4d0vc9r2tc6fq8sd5g3m5qc747ej2.apps.googleusercontent.com</string>
+    <key>GIDServerClientID</key>
+    <string>331950364408-d4peiujsid3nmlh7nov2fk468ej5ea11.apps.googleusercontent.com</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
             <key>CFBundleURLSchemes</key>
-            <array><string>seismik</string></array>
+            <array>
+                <string>seismik</string>
+                <string>com.googleusercontent.apps.331950364408-qkq4d0vc9r2tc6fq8sd5g3m5qc747ej2</string>
+            </array>
         </dict>
     </array>
     <key>UIApplicationSceneManifest</key>

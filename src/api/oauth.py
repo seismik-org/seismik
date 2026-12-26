@@ -29,6 +29,7 @@ _APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token"
 _APPLE_KEYS_URL = "https://appleid.apple.com/auth/keys"
 _MOBILE_CALLBACK = "seismik://auth/callback"
 _MOBILE_CODE_TTL_SECONDS = 60
+_GOOGLE_ID_TOKEN_MAX_AGE_SECONDS = 600
 _IDENTITY_FLOW_TTL_SECONDS = 600
 # PKCE generado por la app (RFC 7636, S256): base64url de 43 a 128 caracteres.
 _APP_CHALLENGE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
@@ -703,3 +704,56 @@ async def logout(request: Request, response: Response, seismik_session: str | No
     response.delete_cookie(
         _cookie_name(), path="/", domain=request.app.state.settings.oauth_cookie_domain
     )
+
+
+@router.post("/mobile/google")
+async def google_native_login(
+    request: Request,
+    id_token: str = Body(embed=True, min_length=100, max_length=4096),
+) -> dict[str, str]:
+    settings = request.app.state.settings
+    claims = await _verified_google_claims(id_token, settings.oauth_google_client_id)
+    used = "seismik:oauth:google-id-token:" + hashlib.sha256(id_token.encode()).hexdigest()
+    if not await request.app.state.redis.set(used, "1", ex=_GOOGLE_ID_TOKEN_MAX_AGE_SECONDS + 120, nx=True):
+        raise HTTPException(status_code=401, detail="Google no pudo validar la identidad")
+    finished = await _finish_login(
+        request,
+        {"uid": str(claims["sub"]), "email": str(claims["email"]), "name": str(claims.get("name", ""))},
+        _MOBILE_CALLBACK,
+    )
+    code = parse_qs(urlparse(finished.headers["location"]).query)["code"][0]
+    return await exchange_mobile_code(request, code=code, code_verifier=None)
+
+
+async def _google_keys() -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get("https://www.googleapis.com/oauth2/v3/certs")
+    if response.is_error:
+        raise HTTPException(status_code=503, detail="Google no está disponible")
+    return response.json()
+
+
+async def _verified_google_claims(id_token: str, client_id: str) -> dict[str, Any]:
+    if not client_id:
+        raise HTTPException(status_code=503, detail="OAuth directo no está configurado")
+    jwks = await _google_keys()
+    try:
+        kid = jwt.get_unverified_header(id_token).get("kid")
+        jwk = next(key for key in jwks.get("keys", []) if key.get("kid") == kid)
+        claims: dict[str, Any] = jwt.decode(
+            id_token,
+            PyJWK(jwk).key,
+            algorithms=["RS256"],
+            audience=client_id,
+            options={"require": ["exp", "iat", "sub", "iss"]},
+            leeway=60,
+        )
+    except (StopIteration, jwt.PyJWTError) as exc:
+        raise HTTPException(status_code=401, detail="Google no pudo validar la identidad") from exc
+    if claims["iss"] not in ("https://accounts.google.com", "accounts.google.com"):
+        raise HTTPException(status_code=401, detail="Google no pudo validar la identidad")
+    if time.time() - int(claims["iat"]) > _GOOGLE_ID_TOKEN_MAX_AGE_SECONDS:
+        raise HTTPException(status_code=401, detail="Google no pudo validar la identidad")
+    if claims.get("email_verified") is not True or not claims.get("email"):
+        raise HTTPException(status_code=403, detail="Se requiere un correo Google verificado")
+    return claims
