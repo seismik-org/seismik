@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:seismik/services/google_native_sign_in.dart';
 import 'package:seismik/data/models/family_circle.dart';
 import 'package:seismik/data/models/seismic_event.dart';
 import 'package:seismik/data/models/seismik_account.dart';
@@ -13,6 +14,17 @@ import 'package:seismik/state/mobile_settings.dart';
 import 'package:seismik/state/seismik_state.dart';
 import 'package:seismik/presentation/screens/family_safety_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeGoogle implements GoogleIdentity {
+  @override
+  Future<String?> idToken() async => 'token';
+}
+
+class _RejectingApi extends _FamilyApi {
+  @override
+  Future<SeismikAccount> signInWithGoogleIdToken(String idToken) async =>
+      throw const SeismikApiException('rechazado', 401);
+}
 
 class _FakeAuthorizer implements OAuthAuthorizer {
   _FakeAuthorizer({this.cancel = false});
@@ -114,6 +126,20 @@ void main() {
         seismik: SeismikState(settings: settings, apiClient: api),
         authorizer: authorizer,
       );
+
+  test('a rejected native Google token never opens the browser', () async {
+    final authorizer = _FakeAuthorizer();
+    final family = FamilyState(
+      seismik: SeismikState(settings: settings, apiClient: _RejectingApi()),
+      authorizer: authorizer,
+      google: _FakeGoogle(),
+    );
+    await family.signIn();
+    expect(authorizer.challenge, isNull);
+    expect(family.account, isNull);
+    expect(family.error, contains('No se pudo iniciar sesión'));
+    family.dispose();
+  });
 
   test(
     'server loss preserves the saved member list across refresh and restart',

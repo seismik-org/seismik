@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -9,15 +12,14 @@ abstract interface class GoogleIdentity {
 }
 
 class GoogleNativeSignIn implements GoogleIdentity {
-  Future<void>? _ready;
-
   @override
   Future<String?> idToken() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
-      await (_ready ??= GoogleSignIn.instance.initialize(
+      await GoogleSignIn.instance.initialize(
         serverClientId: SeismikConstants.googleServerClientId,
-      ));
+        nonce: _freshNonce(),
+      );
       final GoogleSignInAccount account = await GoogleSignIn.instance
           .authenticate();
       return account.authentication.idToken;
@@ -27,8 +29,14 @@ class GoogleNativeSignIn implements GoogleIdentity {
       }
       return null;
     } catch (_) {
-      _ready = null;
       return null;
     }
+  }
+
+  String _freshNonce() {
+    final Random random = Random.secure();
+    return base64UrlEncode(
+      List<int>.generate(24, (_) => random.nextInt(256)),
+    );
   }
 }

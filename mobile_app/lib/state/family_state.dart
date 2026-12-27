@@ -134,11 +134,7 @@ class FamilyState extends ChangeNotifier {
     if (provider != 'google' || google == null) return null;
     final String? idToken = await google.idToken();
     if (idToken == null) return null;
-    try {
-      return await _api.signInWithGoogleIdToken(idToken);
-    } on SeismikApiException {
-      return null;
-    }
+    return _api.signInWithGoogleIdToken(idToken);
   }
 
   Future<SeismikAccount> _signInWithBrowser(String provider) async {
