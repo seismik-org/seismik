@@ -128,6 +128,8 @@ async def _enforce_rate(request: Request, redis: Redis, settings: AppSettings) -
     """
 
     client_host = request.client.host if request.client else "unknown"
+    if request.scope.get("seismik.edge_authenticated"):
+        client_host = request.headers.get("X-Seismik-Client-IP") or request.headers.get("cf-connecting-ip") or "unknown"
     # No se necesita la IP en claro para contar: su hash basta y evita
     # dejarla en Redis si alguien lista las claves del contador.
     bucket = hashlib.sha256(client_host.encode()).hexdigest()[:16]
