@@ -352,6 +352,7 @@ class _DamageReportScreenState extends State<DamageReportScreen> {
                     ? null
                     : _submit,
                 icon: Icons.send,
+                busy: _submitting,
                 label: _submitting ? 'Enviando…' : 'Enviar reporte a Seismik',
               ),
             ),
@@ -507,6 +508,7 @@ class _DamageReportScreenState extends State<DamageReportScreen> {
                 : AdaptiveButtonKind.primary,
             onPressed: _submitting || _selectedEvent == null ? null : _submit,
             icon: Icons.send,
+            busy: _submitting,
             label: _submitting ? 'Enviando…' : 'Enviar reporte a Seismik',
           ),
           const SizedBox(height: 24),

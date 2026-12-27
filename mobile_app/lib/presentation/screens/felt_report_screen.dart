@@ -288,6 +288,7 @@ class _FeltReportScreenState extends State<FeltReportScreen> {
               child: AdaptiveButton(
                 onPressed: _canSubmit ? _submit : null,
                 icon: Icons.send,
+                busy: _submitting,
                 label: _submitting ? 'Enviando…' : 'Enviar a Seismik',
               ),
             ),
@@ -355,6 +356,7 @@ class _FeltReportScreenState extends State<FeltReportScreen> {
           AdaptiveButton(
             onPressed: _canSubmit ? _submit : null,
             icon: Icons.send,
+            busy: _submitting,
             label: _submitting ? 'Enviando…' : 'Enviar a Seismik',
           ),
           const SizedBox(height: 24),

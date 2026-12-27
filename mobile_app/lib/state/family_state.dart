@@ -40,6 +40,8 @@ class FamilyState extends ChangeNotifier {
   SeismikAccount? account;
   FamilyCircle? circle;
   bool loading = false;
+  bool restoring = false;
+  bool circleChecked = false;
   bool signingIn = false;
   bool reporting = false;
   String? error;
@@ -82,11 +84,14 @@ class FamilyState extends ChangeNotifier {
 
   Future<void> initialize() async {
     if (!seismik.settings.permits('family')) return;
+    restoring = true;
+    _notify();
     try {
       account = await _api.currentAccount();
     } catch (_) {
       account = null;
     }
+    restoring = false;
     _notify();
     if (account == null) return;
     await _linkDeviceQuietly();
@@ -157,6 +162,7 @@ class FamilyState extends ChangeNotifier {
     await _api.clearAccount();
     account = null;
     circle = null;
+    circleChecked = false;
     _nicknames = <String, String>{};
     checkInEvent = null;
     error = null;
@@ -209,6 +215,7 @@ class FamilyState extends ChangeNotifier {
       error = await seismik.describeFailure(failure);
     } finally {
       loading = false;
+      circleChecked = true;
       _notify();
     }
   }
@@ -243,6 +250,11 @@ class FamilyState extends ChangeNotifier {
       inviteCode: inviteCode,
       displayName: displayName,
     );
+    await refresh();
+  }
+
+  Future<void> renameCircle(String circleName) async {
+    await _api.renameFamilyCircle(circleName);
     await refresh();
   }
 
@@ -350,6 +362,7 @@ class FamilyState extends ChangeNotifier {
     await _api.clearAccount();
     account = null;
     circle = null;
+    circleChecked = false;
     _nicknames = <String, String>{};
     error = 'Tu sesión venció. Inicia sesión de nuevo para ver a tu familia.';
     _notify();

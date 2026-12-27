@@ -14,6 +14,7 @@ import '../../state/mobile_settings.dart';
 import '../../state/seismik_state.dart';
 import 'government_sources_screen.dart';
 import 'offline_emergency_screen.dart';
+import '../widgets/busy.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({required this.dynamicColorAvailable, super.key});
@@ -53,10 +54,14 @@ class SettingsScreen extends StatelessWidget {
                 'El registro no sustituye los permisos del sistema. La prueba local no comprueba la entrega remota.',
               ),
               isThreeLine: true,
-              trailing: IconButton(
-                tooltip: 'Reintentar registro de alertas',
-                icon: const Icon(Icons.refresh),
-                onPressed: () => unawaited(state.retryAlertRegistration()),
+              trailing: Busy(
+                builder: (context, busy, run) => IconButton(
+                  tooltip: 'Reintentar registro de alertas',
+                  icon: busy ? const Spinner() : const Icon(Icons.refresh),
+                  onPressed: busy
+                      ? null
+                      : () => run(state.retryAlertRegistration),
+                ),
               ),
             ),
           ),
@@ -365,58 +370,72 @@ class SettingsScreen extends StatelessWidget {
             title: 'Privacidad y sensores',
             icon: Icons.shield_outlined,
             children: <Widget>[
-              SwitchListTile.adaptive(
-                value: settings.crowdsourcingEnabled,
-                onChanged: (value) async {
-                  if (value &&
-                      !await confirmCollaborativeParticipation(context)) {
-                    return;
-                  }
-                  await settings.setCrowdsourcingEnabled(value);
-                },
-                title: const Text('Detección colaborativa'),
-                subtitle: const Text(
-                  'Voluntaria. Requiere autorización; puedes retirarla aquí sin desactivar las alertas.',
+              Busy(
+                builder: (context, busy, run) => SwitchListTile.adaptive(
+                  secondary: busy ? const Spinner() : null,
+                  value: settings.crowdsourcingEnabled,
+                  onChanged: busy
+                      ? null
+                      : (value) async {
+                          if (value &&
+                              !await confirmCollaborativeParticipation(
+                                context,
+                              )) {
+                            return;
+                          }
+                          await run(
+                            () => settings.setCrowdsourcingEnabled(value),
+                          );
+                        },
+                  title: const Text('Detección colaborativa'),
+                  subtitle: const Text(
+                    'Voluntaria. Requiere autorización; puedes retirarla aquí sin desactivar las alertas.',
+                  ),
                 ),
               ),
               if (Platform.isAndroid) ...[
-                SwitchListTile.adaptive(
-                  value: settings.backgroundCrowdsourcingEnabled,
-                  title: const Text('Sensor en segundo plano'),
-                  subtitle: const Text(
-                    'Voluntario, con notificación permanente y botón Detener. Consume batería; no sustituye las estaciones.',
-                  ),
-                  onChanged: settings.crowdsourcingEnabled
-                      ? (value) async {
-                          if (value) {
-                            final accepted = await showDialog<bool>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: const Text('Colaborar con Seismik'),
-                                content: const Text(
-                                  'Seismik leerá el acelerómetro incluso con la pantalla apagada. Solo enviará resúmenes de sacudidas candidatas, su hora, ubicación y el identificador del dispositivo a nuestra API; no transmite las lecturas crudas continuamente. Puede consumir batería y datos. Una sacudida aislada no genera una alerta pública. Puedes detenerlo aquí o desde la notificación. Después de reiniciar o forzar el cierre, abre Seismik para reactivarlo.',
+                Busy(
+                  builder: (context, busy, run) => SwitchListTile.adaptive(
+                    secondary: busy ? const Spinner() : null,
+                    value: settings.backgroundCrowdsourcingEnabled,
+                    title: const Text('Sensor en segundo plano'),
+                    subtitle: const Text(
+                      'Voluntario, con notificación permanente y botón Detener. Consume batería; no sustituye las estaciones.',
+                    ),
+                    onChanged: settings.crowdsourcingEnabled && !busy
+                        ? (value) async {
+                            if (value) {
+                              final accepted = await showDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Colaborar con Seismik'),
+                                  content: const Text(
+                                    'Seismik leerá el acelerómetro incluso con la pantalla apagada. Solo enviará resúmenes de sacudidas candidatas, su hora, ubicación y el identificador del dispositivo a nuestra API; no transmite las lecturas crudas continuamente. Puede consumir batería y datos. Una sacudida aislada no genera una alerta pública. Puedes detenerlo aquí o desde la notificación. Después de reiniciar o forzar el cierre, abre Seismik para reactivarlo.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, false),
+                                      child: const Text('Cancelar'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, true),
+                                      child: const Text('Activar'),
+                                    ),
+                                  ],
                                 ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, false),
-                                    child: const Text('Cancelar'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, true),
-                                    child: const Text('Activar'),
-                                  ),
-                                ],
+                              );
+                              if (accepted != true) return;
+                            }
+                            await run(
+                              () => settings.setBackgroundCrowdsourcingEnabled(
+                                value,
                               ),
                             );
-                            if (accepted != true) return;
                           }
-                          await settings.setBackgroundCrowdsourcingEnabled(
-                            value,
-                          );
-                        }
-                      : null,
+                        : null,
+                  ),
                 ),
                 ValueListenableBuilder<String>(
                   valueListenable: BackgroundMotionService.status,
@@ -639,9 +658,11 @@ class _PendingReportsTile extends StatelessWidget {
       ),
       trailing: pending == 0
           ? null
-          : TextButton(
-              onPressed: () => unawaited(state.flushPendingReports()),
-              child: const Text('Enviar ahora'),
+          : Busy(
+              builder: (context, busy, run) => TextButton(
+                onPressed: busy ? null : () => run(state.flushPendingReports),
+                child: busy ? const Spinner() : const Text('Enviar ahora'),
+              ),
             ),
     );
   }

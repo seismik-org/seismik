@@ -826,10 +826,7 @@ class ApiClient {
   }
 
   Future<List<SeismicEvent>> fetchRecentEvents({
-    Set<String> sourceIds = const <String>{
-      'usgs_global',
-      'emsc_global',
-    },
+    Set<String> sourceIds = const <String>{'usgs_global', 'emsc_global'},
     int days = 7,
     double minimumMagnitude = 2.5,
   }) async {
@@ -1105,6 +1102,17 @@ class ApiClient {
         )
         .timeout(const Duration(seconds: 8));
     return _decode(response)['invite_code']?.toString() ?? '';
+  }
+
+  Future<void> renameFamilyCircle(String circleName) async {
+    final http.Response response = await _http
+        .put(
+          _uri('/v1/family/circle'),
+          headers: await _accountHeaders(),
+          body: jsonEncode(<String, String>{'circle_name': circleName.trim()}),
+        )
+        .timeout(const Duration(seconds: 8));
+    _decode(response);
   }
 
   Future<void> joinFamilyCircle({

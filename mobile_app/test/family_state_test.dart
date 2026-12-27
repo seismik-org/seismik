@@ -140,6 +140,27 @@ void main() {
     },
   );
 
+  testWidgets('shows a check in progress before offering to create', (
+    tester,
+  ) async {
+    final family = familyWith(_FamilyApi(), _FakeAuthorizer())
+      ..account = const SeismikAccount(
+        uid: 'a',
+        email: 'a@example.test',
+        name: 'A',
+      );
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: family,
+        child: const MaterialApp(home: FamilySafetyScreen()),
+      ),
+    );
+    expect(find.text('Verificando tu círculo…'), findsOneWidget);
+    expect(find.text('Crear mi círculo'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    family.dispose();
+  });
+
   testWidgets('a failed family read never offers create or join', (
     tester,
   ) async {

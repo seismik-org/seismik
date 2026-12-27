@@ -62,6 +62,10 @@ class CircleCreate(_StrictModel):
     circle_name: str = Field(default="Mi círculo", min_length=1, max_length=48)
 
 
+class CircleRename(_StrictModel):
+    circle_name: str = Field(min_length=1, max_length=48)
+
+
 class InviteCreate(_StrictModel):
     # El código es intencionalmente de una sola invitación y expira en 24 h.
     display_name: str = Field(min_length=1, max_length=36)
@@ -375,6 +379,21 @@ async def create_circle(
     pipe.expire(family_members_key(circle_id), _CIRCLE_TTL_SECONDS)
     pipe.expire(_member_key(circle_id, account.uid), _CIRCLE_TTL_SECONDS)
     await pipe.execute()
+    return {"circle_id": circle_id, "circle_name": payload.circle_name}
+
+
+@router.put("/circle")
+async def rename_circle(
+    payload: CircleRename,
+    redis: Redis = Depends(get_redis),
+    account: AccountPrincipal = Depends(require_account_session),
+) -> dict[str, str]:
+    circle_id = await _circle_for_account(redis, account.uid)
+    circle = cast(dict[str, str], await redis.hgetall(_circle_key(circle_id)))
+    if account.uid not in {circle.get("owner_uid"), circle.get("owner_device_id")}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the circle owner can rename it")
+    await redis.hset(_circle_key(circle_id), "circle_name", payload.circle_name)
+    await _touch_circle(redis, circle_id)
     return {"circle_id": circle_id, "circle_name": payload.circle_name}
 
 

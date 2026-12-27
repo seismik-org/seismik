@@ -12,6 +12,7 @@ import '../../core/platform.dart';
 import '../../services/app_links.dart';
 import '../../state/family_state.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/busy.dart';
 import 'family_chats_screen.dart';
 
 /// Búsqueda de familiares.
@@ -28,10 +29,13 @@ class FamilySafetyScreen extends StatelessWidget {
     final FamilyState family = context.watch<FamilyState>();
     final FamilyCircle? circle = family.circle;
     final Widget body;
-    if (family.account == null) {
+    if (family.account == null && family.restoring) {
+      body = const _Checking(label: 'Verificando tu sesión…');
+    } else if (family.account == null) {
       body = _SignInPrompt(family: family);
-    } else if (circle == null && family.loading) {
-      body = const Center(child: CircularProgressIndicator());
+    } else if (circle == null &&
+        (family.error == null ? !family.circleChecked : family.loading)) {
+      body = const _Checking(label: 'Verificando tu círculo…');
     } else if (circle == null && family.error != null) {
       body = ListView(
         padding: const EdgeInsets.all(24),
@@ -64,8 +68,10 @@ class FamilySafetyScreen extends StatelessWidget {
           if (family.account != null) ...<Widget>[
             IconButton(
               tooltip: 'Actualizar',
-              onPressed: family.refresh,
-              icon: const Icon(Icons.refresh_rounded),
+              onPressed: family.loading ? null : family.refresh,
+              icon: family.loading
+                  ? const Spinner()
+                  : const Icon(Icons.refresh_rounded),
             ),
             PopupMenuButton<String>(
               tooltip: 'Cuenta',
@@ -91,6 +97,24 @@ class FamilySafetyScreen extends StatelessWidget {
       body: body,
     );
   }
+}
+
+class _Checking extends StatelessWidget {
+  const _Checking({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const CircularProgressIndicator(),
+        const SizedBox(height: 16),
+        Text(label),
+      ],
+    ),
+  );
 }
 
 class _SignInPrompt extends StatelessWidget {
@@ -202,7 +226,7 @@ class _NoCircle extends StatelessWidget {
 
   final FamilyState family;
 
-  Future<void> _create(BuildContext context) async {
+  Future<void> _create(BuildContext context, BusyRun run) async {
     final List<String>? values = await showDialog<List<String>>(
       context: context,
       builder: (_) => _FieldsDialog(
@@ -216,7 +240,10 @@ class _NoCircle extends StatelessWidget {
     );
     if (values == null) return;
     try {
-      await family.createCircle(displayName: values[0], circleName: values[1]);
+      await run(
+        () =>
+            family.createCircle(displayName: values[0], circleName: values[1]),
+      );
     } catch (error) {
       if (context.mounted) {
         await _showFamilyProblem(context, family, error);
@@ -224,7 +251,7 @@ class _NoCircle extends StatelessWidget {
     }
   }
 
-  Future<void> _join(BuildContext context) async {
+  Future<void> _join(BuildContext context, BusyRun run) async {
     final List<String>? values = await showDialog<List<String>>(
       context: context,
       builder: (_) => _FieldsDialog(
@@ -238,7 +265,9 @@ class _NoCircle extends StatelessWidget {
     );
     if (values == null) return;
     try {
-      await family.joinCircle(inviteCode: values[0], displayName: values[1]);
+      await run(
+        () => family.joinCircle(inviteCode: values[0], displayName: values[1]),
+      );
     } catch (error) {
       if (context.mounted) {
         await _showFamilyProblem(context, family, error);
@@ -272,19 +301,27 @@ class _NoCircle extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 28),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          onPressed: () => _create(context),
-          icon: const Icon(Icons.group_add_outlined),
-          label: const Text('Crear mi círculo'),
+        Busy(
+          builder: (context, busy, run) => FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed: busy ? null : () => _create(context, run),
+            icon: busy ? const Spinner() : const Icon(Icons.group_add_outlined),
+            label: const Text('Crear mi círculo'),
+          ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
+        Busy(
+          builder: (context, busy, run) => OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed: busy ? null : () => _join(context, run),
+            child: busy
+                ? const Spinner()
+                : const Text('Tengo un código de invitación'),
           ),
-          onPressed: () => _join(context),
-          child: const Text('Tengo un código de invitación'),
         ),
       ],
     );
@@ -302,7 +339,26 @@ class _CircleView extends StatelessWidget {
   final FamilyState family;
   final FamilyCircle circle;
 
-  Future<void> _invite(BuildContext context) async {
+  Future<void> _rename(BuildContext context, BusyRun run) async {
+    final List<String>? values = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _FieldsDialog(
+        title: 'Nombre de la familia',
+        action: 'Guardar',
+        fields: <(String, String)>[('Nombre del círculo', circle.circleName)],
+      ),
+    );
+    if (values == null) return;
+    try {
+      await run(() => family.renameCircle(values[0]));
+    } catch (error) {
+      if (context.mounted) {
+        await _showFamilyProblem(context, family, error);
+      }
+    }
+  }
+
+  Future<void> _invite(BuildContext context, BusyRun run) async {
     final List<String>? values = await showDialog<List<String>>(
       context: context,
       builder: (_) => const _FieldsDialog(
@@ -313,8 +369,9 @@ class _CircleView extends StatelessWidget {
     );
     if (values == null || !context.mounted) return;
     try {
-      final String code = await family.createInvitation(values[0]);
-      if (!context.mounted) return;
+      String code = '';
+      await run(() async => code = await family.createInvitation(values[0]));
+      if (!context.mounted || code.isEmpty) return;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -382,23 +439,33 @@ class _CircleView extends StatelessWidget {
               family: family,
               circle: circle,
             ),
-          SwitchListTile.adaptive(
-            title: const Text('Ubicación automática tras una alerta'),
-            subtitle: const Text(
-              'Opcional: comparte con tu familia durante una hora la última '
-              'ubicación registrada hace menos de una hora, en zona aproximada. '
-              'No confirma que estés bien ni pide ayuda. No es GPS en vivo.',
+          Busy(
+            builder: (context, busy, run) => SwitchListTile.adaptive(
+              secondary: busy ? const Spinner() : null,
+              title: const Text('Ubicación automática tras una alerta'),
+              subtitle: const Text(
+                'Opcional: comparte con tu familia durante una hora la última '
+                'ubicación registrada hace menos de una hora, en zona aproximada. '
+                'No confirma que estés bien ni pide ayuda. No es GPS en vivo.',
+              ),
+              value: circle.automaticLocationSharing,
+              onChanged: busy
+                  ? null
+                  : (enabled) async {
+                      try {
+                        await run(
+                          () => family.setAutomaticLocationSharing(enabled),
+                        );
+                      } catch (_) {
+                        if (context.mounted) {
+                          _snack(
+                            context,
+                            'No se pudo guardar. La opción no cambió.',
+                          );
+                        }
+                      }
+                    },
             ),
-            value: circle.automaticLocationSharing,
-            onChanged: (enabled) async {
-              try {
-                await family.setAutomaticLocationSharing(enabled);
-              } catch (_) {
-                if (context.mounted) {
-                  _snack(context, 'No se pudo guardar. La opción no cambió.');
-                }
-              }
-            },
           ),
           const SizedBox(height: 12),
           if (located.isNotEmpty) ...<Widget>[
@@ -419,6 +486,19 @@ class _CircleView extends StatelessWidget {
                         ? '1 integrante'
                         : '${circle.members.length} integrantes',
                   ),
+                  trailing: circle.isOwner
+                      ? Busy(
+                          builder: (context, busy, run) => IconButton(
+                            tooltip: 'Cambiar el nombre de la familia',
+                            onPressed: busy
+                                ? null
+                                : () => _rename(context, run),
+                            icon: busy
+                                ? const Spinner()
+                                : const Icon(Icons.edit_outlined),
+                          ),
+                        )
+                      : null,
                 ),
                 for (final FamilyMember member in circle.members)
                   _MemberTile(member: member),
@@ -427,15 +507,23 @@ class _CircleView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (circle.isOwner)
-            OutlinedButton.icon(
-              onPressed: () => _invite(context),
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Invitar familiar'),
+            Busy(
+              builder: (context, busy, run) => OutlinedButton.icon(
+                onPressed: busy ? null : () => _invite(context, run),
+                icon: busy
+                    ? const Spinner()
+                    : const Icon(Icons.person_add_alt_1_outlined),
+                label: const Text('Invitar familiar'),
+              ),
             ),
-          TextButton.icon(
-            onPressed: () => _stopSharing(context),
-            icon: const Icon(Icons.location_off_outlined),
-            label: const Text('Dejar de compartir mi ubicación'),
+          Busy(
+            builder: (context, busy, run) => TextButton.icon(
+              onPressed: busy ? null : () => run(() => _stopSharing(context)),
+              icon: busy
+                  ? const Spinner()
+                  : const Icon(Icons.location_off_outlined),
+              label: const Text('Dejar de compartir mi ubicación'),
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -460,8 +548,10 @@ class _CheckInCard extends StatefulWidget {
 
 class _CheckInCardState extends State<_CheckInCard> {
   bool _precise = false;
+  bool _sendingHelp = false;
 
   Future<void> _report({required bool needsHelp}) async {
+    _sendingHelp = needsHelp;
     try {
       final bool located = await widget.family.reportStatus(
         needsHelp: needsHelp,
@@ -523,7 +613,9 @@ class _CheckInCardState extends State<_CheckInCard> {
                       minimumSize: const Size.fromHeight(52),
                     ),
                     onPressed: busy ? null : () => _report(needsHelp: false),
-                    icon: const Icon(Icons.check_circle_rounded),
+                    icon: busy && !_sendingHelp
+                        ? const Spinner()
+                        : const Icon(Icons.check_circle_rounded),
                     label: const Text('Estoy bien'),
                   ),
                 ),
@@ -536,7 +628,9 @@ class _CheckInCardState extends State<_CheckInCard> {
                       minimumSize: const Size.fromHeight(52),
                     ),
                     onPressed: busy ? null : () => _report(needsHelp: true),
-                    icon: const Icon(Icons.sos_rounded),
+                    icon: busy && _sendingHelp
+                        ? const Spinner()
+                        : const Icon(Icons.sos_rounded),
                     label: const Text('Necesito ayuda'),
                   ),
                 ),

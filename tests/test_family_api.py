@@ -179,6 +179,21 @@ async def test_only_the_circle_owner_can_invite() -> None:
 
 
 @pytest.mark.asyncio
+async def test_only_the_circle_owner_can_rename_it() -> None:
+    redis = FakeRedis(decode_responses=True)
+    async with client_for(app_for(redis)) as client:
+        owner, member = await family_with_member(client, redis)
+        denied = await client.put("/v1/family/circle", headers=member, json={"circle_name": "Otra"})
+        blank = await client.put("/v1/family/circle", headers=owner, json={"circle_name": "   "})
+        renamed = await client.put("/v1/family/circle", headers=owner, json={"circle_name": "Los Pérez"})
+        seen = await client.get("/v1/family/circle", headers=member)
+    assert denied.status_code == 403
+    assert blank.status_code == 422
+    assert renamed.status_code == 200
+    assert seen.json()["circle_name"] == "Los Pérez"
+
+
+@pytest.mark.asyncio
 async def test_precise_location_requires_explicit_consent() -> None:
     redis = FakeRedis(decode_responses=True)
     owner = await account(redis, "google-owner")

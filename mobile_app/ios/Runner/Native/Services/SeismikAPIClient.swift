@@ -926,6 +926,13 @@ public final class SeismikAPIClient {
         )
     }
 
+    public func renameFamilyCircle(_ circleName: String) async throws {
+        _ = try await familySend(
+            path: "v1/family/circle", method: "PUT",
+            body: ["circle_name": circleName.trimmingCharacters(in: .whitespacesAndNewlines)]
+        )
+    }
+
     public func createFamilyInvitation(displayName: String) async throws -> String {
         let data = try await familySend(
             path: "v1/family/circle/invitations", method: "POST",

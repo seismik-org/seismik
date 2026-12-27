@@ -319,8 +319,8 @@ public struct SettingsView: View {
                         Spacer()
                         Text(state.connectionLabel).foregroundColor(.secondary).multilineTextAlignment(.trailing)
                     }
-                    Button("Reintentar registro de alertas") {
-                        Task { await state.updateRegistration() }
+                    BusyButton(action: { await state.updateRegistration() }) {
+                        Text("Reintentar registro de alertas")
                     }
                     Button(action: requestNotificationPermission) {
                         HStack {
@@ -1009,6 +1009,13 @@ public struct FamilySafetyView: View {
     @State private var nicknameScope: (uid: String, circle: String)?
     @State private var isLoading = false
     @State private var isReporting = false
+    @State private var reportingHelp = false
+    @State private var checkedUID: String?
+    @State private var loadFailed = false
+    @State private var signingProvider: String?
+    @State private var savingAutoLocation = false
+    @State private var showRename = false
+    @State private var newCircleName = ""
     @State private var displayName = ""
     @State private var circleName = "Mi familia"
     @State private var inviteCode = ""
@@ -1027,10 +1034,17 @@ public struct FamilySafetyView: View {
             Group {
                 if appState.account == nil {
                     signInContent
-                } else if isLoading && circle == nil {
-                    ProgressView("Cargando tu familia…")
                 } else if let circle {
                     circleContent(circle)
+                } else if loadFailed && !isLoading {
+                    VStack(spacing: 16) {
+                        Text("No pudimos verificar tu círculo.")
+                        BusyButton(action: { await reload() }) { Text("Volver a consultar") }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(24)
+                } else if isLoading || checkedUID != appState.account?.uid {
+                    ProgressView("Verificando tu círculo…")
                 } else {
                     enrollmentContent
                 }
@@ -1045,6 +1059,20 @@ public struct FamilySafetyView: View {
                 }
             }
             .task(id: appState.account?.uid) { await reload(); await appState.checkAgeSignal() }
+            .sheet(isPresented: $showRename) {
+                CompatibleNavigationStack {
+                    Form {
+                        TextField("Nombre de la familia", text: $newCircleName)
+                            .onChange(of: newCircleName) { value in newCircleName = String(value.prefix(48)) }
+                        BusyButton(action: { await renameCircle() }) { Text("Guardar") }
+                            .disabled(trimmed(newCircleName).isEmpty)
+                    }
+                    .navigationTitle("Nombre de la familia")
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) { Button("Cancelar") { showRename = false } }
+                    }
+                }
+            }
             .sheet(item: $editingMember) { member in
                 CompatibleNavigationStack {
                     Form {
@@ -1100,6 +1128,9 @@ public struct FamilySafetyView: View {
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
+                if signingProvider != nil {
+                    ProgressView("Iniciando sesión…")
+                }
                 // Apple exige que su botón sea al menos tan visible como los demás.
                 Button {
                     signIn(provider: "apple")
@@ -1131,6 +1162,7 @@ public struct FamilySafetyView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
             }
+            .disabled(signingProvider != nil)
             .padding(24)
         }
     }
@@ -1151,7 +1183,7 @@ public struct FamilySafetyView: View {
             Section("Crear círculo") {
                 TextField("Cómo te verá tu familia", text: $displayName)
                 TextField("Nombre del círculo", text: $circleName)
-                Button("Crear círculo") { Task { await createCircle() } }
+                BusyButton(action: { await createCircle() }) { Text("Crear círculo") }
                     .disabled(trimmed(displayName).isEmpty)
             }
             Section("Unirse con invitación") {
@@ -1159,12 +1191,12 @@ public struct FamilySafetyView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 TextField("Cómo te verá tu familia", text: $displayName)
-                Button("Unirme al círculo") { Task { await joinCircle() } }
+                BusyButton(action: { await joinCircle() }) { Text("Unirme al círculo") }
                     .disabled(trimmed(inviteCode).isEmpty || trimmed(displayName).isEmpty)
             }
             Section {
-                Button("Cerrar sesión", role: .destructive) {
-                    Task { await appState.signOutAccount() }
+                BusyButton(role: .destructive, action: { await appState.signOutAccount() }) {
+                    Text("Cerrar sesión")
                 }
             }
         }
@@ -1179,10 +1211,15 @@ public struct FamilySafetyView: View {
                 Section { Text("Sin actualizar: lista guardada de tu familia. Las ubicaciones y estados se consultan de nuevo cuando vuelve la conexión.").font(.caption).foregroundColor(.secondary) }
             }
             Section(footer: Text("Comparte durante una hora la última ubicación registrada hace menos de una hora, redondeada. No es GPS en vivo y no confirma que estés bien. Puedes revocarlo aquí o al dejar de compartir.")) {
+                if savingAutoLocation {
+                    ProgressView("Guardando…")
+                }
                 Toggle("Ubicación automática tras una alerta", isOn: Binding(
                     get: { circle.automaticLocationSharing ?? false },
                     set: { enabled in
                         Task {
+                            savingAutoLocation = true
+                            defer { savingAutoLocation = false }
                             do {
                                 try await SeismikAPIClient.shared.setAutomaticFamilyLocation(enabled)
                                 await reload()
@@ -1209,8 +1246,11 @@ public struct FamilySafetyView: View {
                         Button {
                             Task { await report(needsHelp: false) }
                         } label: {
-                            Label("Estoy bien", systemImage: "checkmark.circle.fill")
-                                .frame(maxWidth: .infinity)
+                            HStack {
+                                if isReporting && !reportingHelp { ProgressView() }
+                                Label("Estoy bien", systemImage: "checkmark.circle.fill")
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
@@ -1218,8 +1258,11 @@ public struct FamilySafetyView: View {
                         Button {
                             Task { await report(needsHelp: true) }
                         } label: {
-                            Label("Necesito ayuda", systemImage: "exclamationmark.triangle.fill")
-                                .frame(maxWidth: .infinity)
+                            HStack {
+                                if isReporting && reportingHelp { ProgressView() }
+                                Label("Necesito ayuda", systemImage: "exclamationmark.triangle.fill")
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
@@ -1260,6 +1303,14 @@ public struct FamilySafetyView: View {
             }
 
             Section("Integrantes de \(circle.circleName)") {
+                if circle.isOwner == true {
+                    Button {
+                        newCircleName = circle.circleName
+                        showRename = true
+                    } label: {
+                        Label("Cambiar el nombre de la familia", systemImage: "pencil")
+                    }
+                }
                 ForEach(circle.members) { member in
                     HStack(spacing: 12) {
                         Image(systemName: statusSymbol(member.status))
@@ -1290,19 +1341,19 @@ public struct FamilySafetyView: View {
                     }
                 }
                 if circle.isOwner == true {
-                    Button("Crear y copiar invitación") { Task { await createInvitation() } }
+                    BusyButton(action: { await createInvitation() }) { Text("Crear y copiar invitación") }
                 }
             }
 
             Section(footer: Text("Seismik no sustituye a los servicios de emergencia. Si alguien está en peligro, llama a la línea de emergencias de tu país.")) {
-                Button("Dejar de compartir mi ubicación", role: .destructive) {
-                    Task { await stopSharing() }
+                BusyButton(role: .destructive, action: { await stopSharing() }) {
+                    Text("Dejar de compartir mi ubicación")
                 }
-                Button("Cerrar sesión", role: .destructive) {
-                    Task {
-                        await appState.signOutAccount()
-                        self.circle = nil
-                    }
+                BusyButton(role: .destructive, action: {
+                    await appState.signOutAccount()
+                    self.circle = nil
+                }) {
+                    Text("Cerrar sesión")
                 }
             }
         }
@@ -1358,8 +1409,10 @@ public struct FamilySafetyView: View {
     }
 
     private func signIn(provider: String) {
+        signingProvider = provider
         SeismikOAuthSignIn.shared.start(provider: provider) { result in
             DispatchQueue.main.async {
+                signingProvider = nil
                 switch result {
                 case let .success(identity):
                     Task { await appState.accountDidSignIn(identity) }
@@ -1384,11 +1437,13 @@ public struct FamilySafetyView: View {
             return
         }
         isLoading = true
+        loadFailed = false
         defer { isLoading = false }
         do {
             let loaded = try await SeismikAPIClient.shared.fetchFamilyCircle()
             guard appState.account?.uid == uid else { return }
             circle = loaded
+            checkedUID = uid
             usingSavedCircle = false
             saveCircleMembership(loaded, uid: uid)
             nicknameScope = loaded.map { (uid: uid, circle: $0.circleId) }
@@ -1401,6 +1456,7 @@ public struct FamilySafetyView: View {
         } catch let error as SeismikAPIError where error.isDeviceSessionRejected {
             // Do not discard the circle or account during device-token rotation.
             message = nil
+            loadFailed = true
             await appState.updateRegistration()
         } catch let error as SeismikAPIError where error.isAccountSessionRejected {
             appState.accountSessionExpired()
@@ -1410,6 +1466,7 @@ public struct FamilySafetyView: View {
             if circle == nil {
                 circle = savedCircleMembership(uid: uid)
                 usingSavedCircle = circle != nil
+                loadFailed = circle == nil
             }
             message = usingSavedCircle ? "Mostrando la lista guardada de tu familia. Puedes preparar mensajes pendientes o usar SMS." : "No se pudo cargar tu familia ahora. Revisa tu conexión e inténtalo de nuevo."
         }
@@ -1442,6 +1499,7 @@ public struct FamilySafetyView: View {
     }
 
     private func report(needsHelp: Bool) async {
+        reportingHelp = needsHelp
         isReporting = true
         defer { isReporting = false }
         locationManager.requestPermission()
@@ -1470,6 +1528,24 @@ public struct FamilySafetyView: View {
             message = "Tu sesión venció. Inicia sesión de nuevo para avisar a tu familia."
         } catch {
             message = "No se pudo enviar el aviso. Revisa tu conexión e inténtalo otra vez."
+        }
+    }
+
+    private func renameCircle() async {
+        do {
+            try await SeismikAPIClient.shared.renameFamilyCircle(newCircleName)
+            showRename = false
+            await reload()
+        } catch let error as SeismikAPIError where error.isAccountSessionRejected {
+            showRename = false
+            appState.accountSessionExpired()
+        } catch let error as SeismikAPIError where error.isDeviceSessionRejected {
+            showRename = false
+            message = nil
+            await appState.updateRegistration()
+        } catch {
+            showRename = false
+            message = "No se pudo cambiar el nombre. Inténtalo otra vez."
         }
     }
 

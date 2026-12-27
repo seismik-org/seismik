@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/platform.dart';
+import 'busy.dart';
 import 'liquid_glass.dart';
 
 /// Contenedor de pantalla que respeta el lenguaje de cada plataforma.
@@ -73,6 +74,7 @@ class AdaptiveButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.kind = AdaptiveButtonKind.primary,
+    this.busy = false,
     super.key,
   });
 
@@ -80,6 +82,7 @@ class AdaptiveButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final IconData? icon;
   final AdaptiveButtonKind kind;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -124,7 +127,9 @@ class AdaptiveButton extends StatelessWidget {
         },
       );
     }
-    final Widget materialIcon = Icon(icon ?? Icons.chevron_right);
+    final Widget materialIcon = busy
+        ? const Spinner()
+        : Icon(icon ?? Icons.chevron_right);
     return switch (kind) {
       AdaptiveButtonKind.primary => FilledButton.icon(
         onPressed: onPressed,

@@ -6,6 +6,7 @@ public struct FloatingHeaderView: View {
     @Binding var showSettings: Bool
 
     @State private var rotationAngle: Double = 0
+    @State private var refreshing = false
 
     public var body: some View {
         HStack(spacing: 10) {
@@ -13,12 +14,23 @@ public struct FloatingHeaderView: View {
             Button {
                 HapticManager.light()
                 withAnimation(.linear(duration: 0.55)) { rotationAngle += 360 }
-                Task { await state.refreshData() }
+                guard !refreshing else { return }
+                refreshing = true
+                Task { @MainActor in
+                    await state.refreshData()
+                    refreshing = false
+                }
             } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .rotationEffect(.degrees(rotationAngle))
+                Group {
+                    if refreshing {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .rotationEffect(.degrees(rotationAngle))
+                    }
+                }
                     .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial, in: Circle())
             }

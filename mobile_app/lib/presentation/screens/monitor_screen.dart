@@ -16,6 +16,7 @@ import '../widgets/liquid_glass.dart';
 import '../widgets/map_markers.dart';
 import '../widgets/perimeter_circles.dart';
 import '../widgets/status_pill.dart';
+import '../widgets/busy.dart';
 import 'event_detail_screen.dart';
 import 'government_sources_screen.dart';
 
@@ -290,10 +291,12 @@ class _MonitorScreenState extends State<MonitorScreen> {
           ],
         ),
         actions: <Widget>[
-          IconButton(
-            tooltip: 'Actualizar historial',
-            onPressed: state.refreshNetworkData,
-            icon: const Icon(Icons.refresh),
+          Busy(
+            builder: (context, busy, run) => IconButton(
+              tooltip: 'Actualizar historial',
+              onPressed: busy ? null : () => run(state.refreshNetworkData),
+              icon: busy ? const Spinner() : const Icon(Icons.refresh),
+            ),
           ),
         ],
       ),

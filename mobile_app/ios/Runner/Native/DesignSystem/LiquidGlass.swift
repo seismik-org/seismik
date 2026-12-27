@@ -125,3 +125,33 @@ public struct CompatibleNavigationStack<Content: View>: View {
         }
     }
 }
+
+struct BusyButton<Content: View>: View {
+    private let role: ButtonRole?
+    private let action: () async -> Void
+    private let label: () -> Content
+    @State private var busy = false
+
+    init(role: ButtonRole? = nil, action: @escaping () async -> Void, @ViewBuilder label: @escaping () -> Content) {
+        self.role = role
+        self.action = action
+        self.label = label
+    }
+
+    var body: some View {
+        Button(role: role) {
+            guard !busy else { return }
+            busy = true
+            Task { @MainActor in
+                await action()
+                busy = false
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if busy { ProgressView() }
+                label()
+            }
+        }
+        .disabled(busy)
+    }
+}
